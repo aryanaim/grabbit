@@ -46,9 +46,12 @@ jobs:
 
       - name: Install FFmpeg (gyan.dev essentials build)
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          Invoke-WebRequest https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip -OutFile "$env:RUNNER_TEMP\ffmpeg.zip"
-          Expand-Archive "$env:RUNNER_TEMP\ffmpeg.zip" "$env:RUNNER_TEMP\ffmpeg"
+          # gyan.dev's own site answers automated downloads with 503s; it publishes the same builds on GitHub
+          gh release download --repo GyanD/codexffmpeg --pattern "*-essentials_build.zip" --dir "$env:RUNNER_TEMP"
+          Expand-Archive "$env:RUNNER_TEMP\*-essentials_build.zip" "$env:RUNNER_TEMP\ffmpeg"
           (Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Directory)[0].FullName + "\bin" >> $env:GITHUB_PATH
 
       - run: pip install -r requirements.txt
