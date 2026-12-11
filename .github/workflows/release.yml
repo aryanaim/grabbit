@@ -21,11 +21,12 @@ jobs:
     outputs:
       build: ${{ steps.check.outputs.build }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: check
         run: |
-          latest=$(curl -fsS https://pypi.org/pypi/yt-dlp/json | jq -r .info.version)
-          current=$(grep -oP '^\| yt-dlp \| \K[^ |]+' THIRD_PARTY_NOTICES.md)
+          norm() { sed -E 's/\.0+([0-9])/.\1/g' <<< "$1"; }  # PyPI says 2026.12.6 for yt-dlp's 2026.12.06
+          latest=$(norm "$(curl -fsS https://pypi.org/pypi/yt-dlp/json | jq -r .info.version)")
+          current=$(norm "$(grep -oP '^\| yt-dlp \| \K[^ |]+' THIRD_PARTY_NOTICES.md)")
           echo "yt-dlp in the last release: $current, newest: $latest"
           # the weekly run builds only when yt-dlp has a new version; a manual run always builds
           if [ "$latest" != "$current" ] || [ "${{ github.event_name }}" = workflow_dispatch ]; then
@@ -37,10 +38,10 @@ jobs:
     if: needs.check.outputs.build == 'true'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
