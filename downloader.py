@@ -209,6 +209,7 @@ class App(ctk.CTk):
         self.referer = EntryText(ref_entry)
 
         self.bind("<Return>", lambda e: self.start())
+        self.protocol("WM_DELETE_WINDOW", self.close)
         self.wm_geometry("")  # shrink-wrap to content (CTk starts at a fixed 600x500)
         self.poll()
 
@@ -248,6 +249,16 @@ class App(ctk.CTk):
     def cancel(self):
         self.stop.set()
         self.cancel_btn.configure(state="disabled", text="Cancelling…")  # not the status line: queued progress overwrites it
+
+    def close(self, waited=0):
+        # mid-download: cancel so the download deletes its partial files, then exit. Gives up after 30 s,
+        # e.g. during the ffmpeg merge, which Cancel can't interrupt
+        if self.cancel_btn.winfo_manager() and waited < 300:
+            self.cancel()
+            self.withdraw()
+            self.after(100, self.close, waited + 1)
+        else:
+            self.destroy()
 
     def check_cancel(self):  # worker thread
         if self.stop.is_set():

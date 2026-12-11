@@ -1,4 +1,5 @@
 import tempfile
+import time
 from pathlib import Path
 
 import yt_dlp
@@ -135,5 +136,19 @@ assert app.cancel_btn.winfo_manager() == "pack"
 while app.btn.cget("state") == "disabled":
     app.update()
 assert not app.cancel_btn.winfo_manager() and app.status.get().startswith("Done")
-app.destroy()
+
+# Closing the window mid-download cancels first, so the download deletes its partial file, then the app exits
+part = Path(f"{out / 'Long [y].mp4'}.part")
+part.write_text("x")
+def endless(self, urls):
+    while True:
+        app.hook({"status": "downloading", "filename": str(part)[:-5]})  # raises once close() cancels
+        time.sleep(0.02)
+yt_dlp.YoutubeDL.download = endless
+app.folder.set(str(out))
+app.start()
+app.close()
+assert app.state() == "withdrawn"  # hidden at once, still cleaning up
+app.mainloop()  # returns once close() has destroyed the window
+assert not part.exists() and sorted(out.iterdir()) == sorted(keep)
 print("OK")
