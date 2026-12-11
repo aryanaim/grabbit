@@ -1,0 +1,4 @@
+yt-dlp
+customtkinter>=6.0
+playwright>=1.66
+pyinstaller>=6.22  # only needed to build the exe

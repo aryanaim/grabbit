@@ -1,0 +1,325 @@
+"""Grabbit: lightweight GUI video downloader, yt-dlp + ffmpeg. Takes site URLs or raw HLS (.m3u8) / DASH (.mpd) links."""
+import os
+import queue
+import re
+import sys
+import tempfile
+import threading
+import winreg
+from pathlib import Path
+from tkinter import filedialog
+from urllib.parse import urlsplit
+
+import customtkinter as ctk
+import yt_dlp
+
+# (light, dark) pairs; CustomTkinter picks one from the Windows theme
+BG, SURFACE, PANEL = ("#FAFAFA", "#0F0F11"), ("#FFFFFF", "#1C1C20"), ("#F4F4F5", "#151517")
+BORDER, TEXT, MUTED = ("#E4E4E7", "#2E2E33"), ("#18181B", "#FAFAFA"), ("#71717A", "#A1A1AA")
+ACCENT, ACCENT_HOVER, GHOST_HOVER = ("#4F46E5", "#6366F1"), ("#4338CA", "#4F46E5"), ("#F4F4F5", "#27272A")
+FONT = "Segoe UI"
+
+BROWSERS = ["none", "firefox", "chrome", "edge", "brave"]
+COOKIE_FILE = "cookies.txt…"
+HINTS = {  # error substring -> what the user should do
+    "cookie database": "Close the browser completely and retry, or export a cookies.txt and pick it under Cookies from.",
+    "DPAPI": "yt-dlp can't decrypt this browser's cookies (app-bound encryption): export a cookies.txt and pick it under Cookies from.",
+    "Unsupported URL": "No video found on this page (site not supported, or behind a bot check). "
+                       "Click 'Grab from browser' with the page URL, then play the video in the window that opens.",
+}
+
+
+def build_opts(folder, browser="none", referer="", hook=None, user_agent=""):
+    opts = {
+        "outtmpl": str(Path(folder) / "%(title).150B [%(id)s].%(ext)s"),  # cap title: Windows path limit
+        "format": "bv*+ba/b",
+        "merge_output_format": "mp4",
+        "noplaylist": True,
+        "concurrent_fragment_downloads": 4,
+        "color": {"stdout": "never", "stderr": "never"},  # error text is shown in the GUI
+        "progress_hooks": [hook] if hook else [],
+    }
+    if getattr(sys, "frozen", False):  # PyInstaller exe: recipients have no ffmpeg on PATH
+        opts["ffmpeg_location"] = str(Path(sys._MEIPASS) / "ffmpeg.exe")
+    if browser not in BROWSERS:
+        opts["cookiefile"] = browser  # exported cookies.txt: for browsers whose cookie DB yt-dlp can't read/decrypt
+    elif browser != "none":
+        opts["cookiesfrombrowser"] = (browser,)  # age-gated / login-only videos
+    headers = {}
+    if referer.strip():
+        headers["Referer"] = referer.strip()  # CDNs often reject raw .m3u8 without it
+    if user_agent:
+        headers["User-Agent"] = user_agent  # bot-check cookies are usually tied to the browser that earned them
+    if headers:
+        opts["http_headers"] = headers
+    return opts
+
+
+def is_manifest(url):
+    return bool(re.search(r"\.(m3u8|mpd)$", urlsplit(url).path, re.I))
+
+
+def is_stream(url, resource_type):
+    """True for requests that carry the video: HLS/DASH manifests, or what a <video> element fetches (progressive mp4)."""
+    if url.startswith(("blob:", "data:")):
+        return False
+    return is_manifest(url) or resource_type == "media"
+
+
+def target_info(stream, title):
+    """What to hand yt-dlp for a grabbed stream."""
+    if is_manifest(stream):  # let yt-dlp parse it (quality selection), but name the file after the page
+        return {"_type": "url_transparent", "url": stream, "title": title}
+    # direct file: yt-dlp's generic extractor takes the extension from the URL (remote_control.php -> "php") and refuses it
+    vid = Path(urlsplit(stream).path.rstrip("/")).stem or "video"
+    # shortcut: assumes mp4 (what <video> almost always gets); a webm would save fine but with the wrong extension
+    return {"id": vid, "title": title or vid, "url": stream, "ext": "mp4"}
+
+
+def cookies_txt(cookies):
+    """Playwright cookies -> Netscape cookies.txt text that yt-dlp loads."""
+    lines = ["# Netscape HTTP Cookie File"]
+    for c in cookies:
+        flags = [str(c["domain"].startswith(".")).upper(), c["path"], str(c["secure"]).upper(), str(max(int(c["expires"]), 0))]
+        lines.append("\t".join([c["domain"], *flags, c["name"], c["value"]]))
+    return "\n".join(lines) + "\n"
+
+
+def find_browser():
+    """Installed Brave or Chrome (Windows App Paths). None makes Playwright use its own Chromium."""
+    for exe in ("brave.exe", "chrome.exe"):
+        for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                return winreg.QueryValue(root, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}")
+            except OSError:
+                pass
+    return None
+
+
+def grab(page_url):
+    """Open page_url in a real browser window and wait for the user to play the video.
+    Returns (yt-dlp target, referer, user_agent, cookies) for the first video stream the page requests."""
+    from playwright.sync_api import sync_playwright  # lazy: only grabbing needs it
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=find_browser(), headless=False)  # fresh throwaway profile
+        try:
+            page = browser.new_page()
+            # shortcut: takes the first stream requested, which can be a pre-roll ad; add a picker if that bites
+            with page.expect_request(lambda r: is_stream(r.url, r.resource_type), timeout=0) as req:
+                page.goto(page_url, wait_until="commit")
+            headers = req.value.all_headers()
+            info = target_info(req.value.url, page.title())
+            return info, headers.get("referer") or page.url, headers.get("user-agent", ""), page.context.cookies()
+        finally:
+            browser.close()
+
+
+class EntryText:
+    """get/set for a CTkEntry. CTkEntry hides its placeholder when bound to a StringVar, so wrap the entry instead."""
+
+    def __init__(self, entry):
+        self.entry = entry
+
+    def get(self):
+        return self.entry.get()  # "" while the placeholder shows
+
+    def set(self, text):
+        self.entry.delete(0, "end")
+        self.entry.insert(0, text)
+
+
+class App(ctk.CTk):
+    def __init__(self):
+        ctk.set_appearance_mode("system")  # light/dark follows Windows
+        super().__init__(fg_color=BG)
+        self.title("Grabbit")
+        self.resizable(True, False)
+        self.folder = ctk.StringVar(value=str(Path.home() / "Downloads"))
+        self.browser = ctk.StringVar(value="none")
+        self.status = ctk.StringVar(value="Ready")
+        self.user_agent = ""  # set by Grab from browser
+        self.q = queue.Queue()
+
+        def font(size=13, weight="normal"):
+            return ctk.CTkFont(FONT, size, weight)
+
+        field = {"corner_radius": 10, "fg_color": SURFACE, "border_color": BORDER, "border_width": 1, "text_color": TEXT}
+        ghost = {"fg_color": "transparent", "hover_color": GHOST_HOVER, "text_color": MUTED, "font": font(12)}
+
+        body = ctk.CTkFrame(self, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=32, pady=28)
+        body.columnconfigure(0, weight=1)
+        ctk.CTkLabel(body, text="Grabbit", font=font(22, "bold"), text_color=TEXT).grid(row=0, sticky="w")
+        ctk.CTkLabel(body, text="Paste a link, or grab it from the page in your browser.", font=font(13),
+                     text_color=MUTED).grid(row=1, sticky="w", pady=(2, 18))
+
+        url_entry = ctk.CTkEntry(body, width=540, height=46, font=font(14), placeholder_text="Paste a video link…", **field)
+        url_entry.grid(row=2, sticky="ew")
+        self.url = EntryText(url_entry)
+
+        actions = ctk.CTkFrame(body, fg_color="transparent")
+        actions.grid(row=3, sticky="w", pady=(12, 0))
+        self.btn = ctk.CTkButton(actions, text="Download", height=40, corner_radius=10, font=font(14, "bold"),
+                                 fg_color=ACCENT, hover_color=ACCENT_HOVER, command=self.start)
+        self.btn.pack(side="left")
+        self.grab_btn = ctk.CTkButton(actions, text="Grab from browser", height=40, corner_radius=10, font=font(14),
+                                      fg_color="transparent", hover_color=GHOST_HOVER, border_width=1, border_color=BORDER,
+                                      text_color=TEXT, command=self.start_grab)
+        self.grab_btn.pack(side="left", padx=(10, 0))
+
+        self.bar = ctk.CTkProgressBar(body, height=4, corner_radius=0, fg_color=BORDER, progress_color=ACCENT)  # radius>0 leaves a dot at 0%
+        self.bar.set(0)
+        self.bar.grid(row=4, sticky="ew", pady=(26, 10))
+        status_row = ctk.CTkFrame(body, fg_color="transparent")
+        status_row.grid(row=5, sticky="ew")
+        status_row.columnconfigure(0, weight=1)
+        ctk.CTkLabel(status_row, textvariable=self.status, font=font(12), text_color=MUTED, anchor="w", justify="left",
+                     wraplength=470).grid(row=0, column=0, sticky="ew")
+        self.copy_btn = ctk.CTkButton(status_row, text="Copy", width=52, height=26, corner_radius=8, command=self.copy_status, **ghost)
+        self.copy_btn.grid(row=0, column=1, sticky="ne", padx=(8, 0))
+
+        # no corner radius: CTkButton insets its text by the radius, which would break the left edge alignment
+        self.opts_btn = ctk.CTkButton(body, text="Show options", width=0, height=28, corner_radius=0, border_spacing=0, anchor="w",
+                                      fg_color="transparent", hover=False, text_color=MUTED, font=font(12), cursor="hand2",
+                                      command=self.toggle_options)
+        self.opts_btn.grid(row=6, sticky="w", pady=(18, 0))
+        self.opts = ctk.CTkFrame(body, fg_color=PANEL, corner_radius=12)
+        self.opts.columnconfigure(1, weight=1)
+        row_pady = [(14, 6), 6, (6, 14)]  # same per row for label and control, so they line up
+        for r, label in enumerate(["Save to", "Cookies", "Referer"]):
+            ctk.CTkLabel(self.opts, text=label, font=font(12), text_color=MUTED).grid(row=r, column=0, sticky="w", padx=(16, 12), pady=row_pady[r])
+        ctk.CTkLabel(self.opts, textvariable=self.folder, font=font(12), text_color=TEXT, anchor="w").grid(row=0, column=1, sticky="ew", pady=row_pady[0])
+        ctk.CTkButton(self.opts, text="Change", width=64, height=28, corner_radius=8, command=self.pick_folder,
+                      **ghost).grid(row=0, column=2, padx=(8, 12), pady=row_pady[0])
+        ctk.CTkOptionMenu(self.opts, values=BROWSERS + [COOKIE_FILE], variable=self.browser, command=self.pick_cookie_file,
+                          width=240, height=32, corner_radius=8, dynamic_resizing=False, font=font(12), dropdown_font=font(12),
+                          fg_color=SURFACE, button_color=SURFACE, button_hover_color=GHOST_HOVER, text_color=TEXT,
+                          ).grid(row=1, column=1, columnspan=2, sticky="ew", padx=(0, 12), pady=row_pady[1])
+        ref_entry = ctk.CTkEntry(self.opts, height=32, font=font(12), placeholder_text="Page the video plays on (optional)", **field)
+        ref_entry.grid(row=2, column=1, columnspan=2, sticky="ew", padx=(0, 12), pady=row_pady[2])
+        self.referer = EntryText(ref_entry)
+
+        self.bind("<Return>", lambda e: self.start())
+        self.wm_geometry("")  # shrink-wrap to content (CTk starts at a fixed 600x500)
+        self.poll()
+
+    def copy_status(self):
+        self.clipboard_clear()
+        self.clipboard_append(self.status.get())
+
+    def toggle_options(self):
+        shown = bool(self.opts.grid_info())
+        if shown:
+            self.opts.grid_remove()
+        else:
+            self.opts.grid(row=7, sticky="ew", pady=(8, 0))
+        self.opts_btn.configure(text="Show options" if shown else "Hide options")
+        self.wm_geometry("")
+
+    def pick_folder(self):
+        if d := filedialog.askdirectory(initialdir=self.folder.get()):
+            self.folder.set(d)
+
+    def pick_cookie_file(self, _):
+        if self.browser.get() == COOKIE_FILE:
+            self.browser.set(filedialog.askopenfilename(filetypes=[("cookies.txt", "*.txt"), ("All files", "*")]) or "none")
+
+    def busy(self, on):
+        for b in (self.btn, self.grab_btn):
+            b.configure(state="disabled" if on else "normal")
+
+    def start(self, info=None):
+        url = self.url.get().strip()
+        if not url:
+            self.status.set("Paste a URL first.")
+            return
+        if self.btn.cget("state") == "disabled":
+            return
+        self.busy(True)
+        self.bar.set(0)
+        self.status.set("Starting…")
+        opts = build_opts(self.folder.get(), self.browser.get(), self.referer.get(), self.hook, self.user_agent)
+        threading.Thread(target=self.run, args=(opts, info or url), daemon=True).start()
+
+    def start_grab(self):
+        url = self.url.get().strip()
+        if not url:
+            self.status.set("Paste the video page URL first.")
+            return
+        if not find_browser():
+            self.status.set("Grab from browser needs Brave or Google Chrome installed.")
+            return
+        self.busy(True)
+        self.status.set("A browser window is opening. Play the video there; it closes by itself once the stream is found.")
+        threading.Thread(target=self.run_grab, args=(url,), daemon=True).start()
+
+    def run_grab(self, url):
+        try:
+            info, referer, ua, cookies = grab(url)
+        except Exception as e:
+            self.q.put((0, f"Grab failed: {str(e).splitlines()[0]}"))
+            self.q.put(None)
+            return
+        path = Path(tempfile.gettempdir()) / "grabbit_cookies.txt"
+        path.write_text(cookies_txt(cookies), encoding="utf-8")
+        self.q.put(lambda: self.grabbed(info, referer, ua, str(path)))
+
+    def grabbed(self, info, referer, ua, cookie_path):  # main thread
+        self.url.set(info["url"])
+        self.referer.set(referer)
+        self.browser.set(cookie_path)
+        self.user_agent = ua
+        self.busy(False)
+        self.start(info)
+
+    def hook(self, d):  # runs on the worker thread: only touch the queue
+        if d["status"] == "downloading":
+            total = d.get("total_bytes") or d.get("total_bytes_estimate")
+            pct = 100 * d.get("downloaded_bytes", 0) / total if total else 0
+            eta = f"  ETA {int(d['eta'])}s" if d.get("eta") else ""
+            self.q.put((pct, f"{Path(d.get('filename', '')).name}\n{pct:.1f}%  {(d.get('speed') or 0) / 1e6:.2f} MB/s{eta}"))
+        elif d["status"] == "finished":
+            self.q.put((100, "Merging with ffmpeg…"))
+
+    def run(self, opts, target):  # target: a URL, or a yt-dlp info dict from Grab from browser
+        folder = Path(opts["outtmpl"]).parent  # read first: YoutubeDL rewrites opts["outtmpl"] into a dict
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                if isinstance(target, dict):
+                    ydl.process_ie_result(target, download=True)
+                else:
+                    ydl.download([target])
+            self.q.put((100, f"Done. Saved to {folder}"))
+        except Exception as e:
+            hint = "".join(f"\n{h}" for k, h in HINTS.items() if k in str(e))
+            self.q.put((0, f"Failed: {e}{hint}"))
+        self.q.put(None)
+
+    def poll(self):
+        while not self.q.empty():
+            item = self.q.get()
+            if item is None:
+                self.busy(False)
+            elif callable(item):  # work the worker thread handed back to the Tk thread
+                item()
+            else:
+                pct, text = item
+                self.bar.set(pct / 100)
+                self.status.set(text)
+        self.after(100, self.poll)
+
+
+if __name__ == "__main__":
+    if smoke := os.environ.get("GRABBIT_SMOKE"):  # build check for the exe: "page_url|folder", grab + download, exit code
+        page_url, folder = smoke.split("|")
+        try:
+            info, referer, ua, _ = grab(page_url)
+            with yt_dlp.YoutubeDL(build_opts(folder, referer=referer, user_agent=ua)) as ydl:
+                ydl.process_ie_result(info, download=True)
+        except BaseException:  # a --windowed exe has no console: leave the traceback next to the output
+            import traceback
+            Path(folder, "smoke_error.txt").write_text(traceback.format_exc())
+            sys.exit(1)
+        sys.exit(0)
+    App().mainloop()
