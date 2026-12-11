@@ -2,8 +2,6 @@
 
 A small Windows app for saving videos from the web. It is built on [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [FFmpeg](https://ffmpeg.org), so it handles every site yt-dlp supports, plus direct HLS (`.m3u8`) and DASH (`.mpd`) stream links. For pages yt-dlp can't read, **Grab from browser** opens the page in a real browser window and picks up the video stream when you press play.
 
-![Grabbit in dark mode](docs/screenshot.png)
-
 ## Download
 
 Get `Grabbit.exe` from the [Releases](../../releases) page. It is a single file with nothing to install; FFmpeg is included.
