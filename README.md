@@ -44,7 +44,7 @@ The file holds your login for that site: anyone who has it can use your account,
 ## Limits
 
 - DRM-protected video (Widevine and similar) can't be downloaded.
-- Sites change often. When downloads start failing, a newer yt-dlp usually fixes it: download the latest release, or rebuild (`build.bat` pulls the newest yt-dlp).
+- Sites change often. When downloads start failing, a newer yt-dlp usually fixes it. A new Grabbit release is built automatically each week that yt-dlp has a new version, so download the latest release, or rebuild (`build.bat` pulls the newest yt-dlp).
 
 ## Build from source
 

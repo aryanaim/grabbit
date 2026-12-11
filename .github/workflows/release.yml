@@ -1,0 +1,98 @@
+name: Release with the latest yt-dlp
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"  # Mondays 06:17 UTC
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a release (untick to only build and test)
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        run: |
+          latest=$(curl -fsS https://pypi.org/pypi/yt-dlp/json | jq -r .info.version)
+          current=$(grep -oP '^\| yt-dlp \| \K[^ |]+' THIRD_PARTY_NOTICES.md)
+          echo "yt-dlp in the last release: $current, newest: $latest"
+          # the weekly run builds only when yt-dlp has a new version; a manual run always builds
+          if [ "$latest" != "$current" ] || [ "${{ github.event_name }}" = workflow_dispatch ]; then
+            echo build=true >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install FFmpeg (gyan.dev essentials build)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip -OutFile "$env:RUNNER_TEMP\ffmpeg.zip"
+          Expand-Archive "$env:RUNNER_TEMP\ffmpeg.zip" "$env:RUNNER_TEMP\ffmpeg"
+          (Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Directory)[0].FullName + "\bin" >> $env:GITHUB_PATH
+
+      - run: pip install -r requirements.txt
+      - run: python test_downloader.py
+
+      - name: Build (also updates THIRD_PARTY_NOTICES.md)
+        shell: cmd
+        run: build.bat
+
+      - name: Smoke test the exe
+        shell: pwsh
+        run: |
+          # a local page that requests an HLS stream: the exe must grab it in Chrome, download it with yt-dlp and FFmpeg, and exit 0
+          $dir = "$env:RUNNER_TEMP\smoke"
+          New-Item -ItemType Directory "$dir\site\hls", "$dir\out" | Out-Null
+          ffmpeg -loglevel error -f lavfi -i testsrc2=size=640x360:rate=30 -t 10 -c:v libx264 -g 30 -hls_time 1 -hls_playlist_type vod "$dir\site\hls\index.m3u8"
+          '<title>Smoke Test</title><script>fetch("hls/index.m3u8")</script>' | Set-Content "$dir\site\index.html"
+          Start-Process python -ArgumentList "-m", "http.server", "8765", "-d", "$dir\site" -WindowStyle Hidden
+          Start-Sleep 3
+          $env:GRABBIT_SMOKE = "http://127.0.0.1:8765/index.html|$dir\out"
+          $exe = Start-Process dist\Grabbit.exe -PassThru
+          if (-not $exe.WaitForExit(180000)) { $exe.Kill(); throw "Grabbit.exe did not exit within 3 minutes" }
+          if ($exe.ExitCode -ne 0) { Get-Content "$dir\out\smoke_error.txt" -ErrorAction SilentlyContinue; throw "Grabbit.exe exited with $($exe.ExitCode)" }
+          Get-ChildItem "$dir\out\*.mp4" -ErrorAction Stop | Format-Table Name, Length
+
+      - name: Publish the next patch version
+        if: github.event_name == 'schedule' || inputs.publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh release view --json tagName -q .tagName)
+          IFS=. read -r major minor patch <<< "${last#v}"
+          tag="v$major.$minor.$((patch + 1))"
+          ytdlp=$(python -c "from importlib.metadata import version; print(version('yt-dlp'))")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add THIRD_PARTY_NOTICES.md
+          git diff --cached --quiet || git commit -m "Update third-party versions for $tag"
+          git push origin HEAD:main
+          gh release create "$tag" dist/Grabbit.exe THIRD_PARTY_NOTICES.md --target "$(git rev-parse HEAD)" --title "Grabbit $tag" --notes "Built with yt-dlp $ytdlp.
+
+          Download \`Grabbit.exe\` below and run it. There is nothing to install, and FFmpeg is included.
+
+          The exe is not code-signed, so Windows SmartScreen warns the first time you run it: click **More info**, then **Run anyway**.
+
+          The exe bundles FFmpeg (GPL-3.0) and other third-party software under their own licenses. See \`THIRD_PARTY_NOTICES.md\`, attached below."

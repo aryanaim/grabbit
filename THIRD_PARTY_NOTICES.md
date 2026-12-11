@@ -2,7 +2,7 @@
 
 The code in this repository is under the MIT License (see `LICENSE`).
 
-The release build, `Grabbit.exe`, also bundles the software below. Each part stays under its own license. Attach this file to every release, and update the versions when you rebuild with different ones.
+The release build, `Grabbit.exe`, also bundles the software below. Each part stays under its own license. Attach this file to every release. `build.bat` rewrites the versions below from the environment it builds with.
 
 | Component | Version | License | Source |
 |---|---|---|---|
