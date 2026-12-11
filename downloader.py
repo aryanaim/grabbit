@@ -184,6 +184,8 @@ class App(ctk.CTk):
                      wraplength=470).grid(row=0, column=0, sticky="ew")
         self.copy_btn = ctk.CTkButton(status_row, text="Copy", width=52, height=26, corner_radius=8, command=self.copy_status, **ghost)
         self.copy_btn.grid(row=0, column=1, sticky="ne", padx=(8, 0))
+        self.status.trace_add("write", self.show_copy)
+        self.show_copy()
 
         # no corner radius: CTkButton insets its text by the radius, which would break the left edge alignment
         self.opts_btn = ctk.CTkButton(body, text="Show options", width=0, height=28, corner_radius=0, border_spacing=0, anchor="w",
@@ -209,6 +211,12 @@ class App(ctk.CTk):
         self.bind("<Return>", lambda e: self.start())
         self.wm_geometry("")  # shrink-wrap to content (CTk starts at a fixed 600x500)
         self.poll()
+
+    def show_copy(self, *_):  # Copy is for error text only
+        if self.status.get().startswith(("Failed", "Grab failed")):
+            self.copy_btn.grid()
+        else:
+            self.copy_btn.grid_remove()
 
     def copy_status(self):
         self.clipboard_clear()

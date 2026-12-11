@@ -63,9 +63,15 @@ app.start_grab()
 assert "Brave or Google Chrome" in app.status.get() and app.grab_btn.cget("state") == "normal"
 downloader.find_browser = real_find
 app.url.set("")
+assert not app.copy_btn.winfo_manager()  # Copy only shows for errors
 app.status.set("Failed: ERROR: HTTP Error 403\nhint")
+assert app.copy_btn.winfo_manager() == "grid"
 app.copy_btn.invoke()
 assert app.clipboard_get() == "Failed: ERROR: HTTP Error 403\nhint"
+app.status.set("Starting…")  # a new download hides it again
+assert not app.copy_btn.winfo_manager()
+app.status.set("Grab failed: Target closed")
+assert app.copy_btn.winfo_manager() == "grid"
 
 yt_dlp.YoutubeDL.download = lambda self, urls: 0  # no network; real __init__ still rewrites opts["outtmpl"] into a dict
 app.run(build_opts("C:/out"), "https://x")
