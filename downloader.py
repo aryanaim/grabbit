@@ -1,4 +1,7 @@
 """Grabbit: lightweight GUI video downloader, yt-dlp + ffmpeg. Takes site URLs or raw HLS (.m3u8) / DASH (.mpd) links."""
+import contextlib
+import gc
+import glob
 import os
 import queue
 import re
@@ -19,17 +22,17 @@ BORDER, TEXT, MUTED = ("#E4E4E7", "#2E2E33"), ("#18181B", "#FAFAFA"), ("#71717A"
 ACCENT, ACCENT_HOVER, GHOST_HOVER = ("#4F46E5", "#6366F1"), ("#4338CA", "#4F46E5"), ("#F4F4F5", "#27272A")
 FONT = "Segoe UI"
 
-BROWSERS = ["none", "firefox", "chrome", "edge", "brave"]
 COOKIE_FILE = "cookies.txt…"
 HINTS = {  # error substring -> what the user should do
-    "cookie database": "Close the browser completely and retry, or export a cookies.txt and pick it under Cookies from.",
-    "DPAPI": "yt-dlp can't decrypt this browser's cookies (app-bound encryption): export a cookies.txt and pick it under Cookies from.",
+    "--cookies": "This video needs you to be logged in. Export a cookies.txt from your browser and pick it under "
+                 "Show options > Cookies. Step by step: https://github.com/aryanaim/grabbit#videos-that-need-a-login",
     "Unsupported URL": "No video found on this page (site not supported, or behind a bot check). "
                        "Click 'Grab from browser' with the page URL, then play the video in the window that opens.",
 }
+GRAB_COOKIES = Path(tempfile.gettempdir()) / "grabbit_cookies.txt"  # the grabbed site's login cookies: deleted after use
 
 
-def build_opts(folder, browser="none", referer="", hook=None, user_agent=""):
+def build_opts(folder, cookies="none", referer="", hook=None, user_agent=""):
     opts = {
         "outtmpl": str(Path(folder) / "%(title).150B [%(id)s].%(ext)s"),  # cap title: Windows path limit
         "format": "bv*+ba/b",
@@ -41,10 +44,8 @@ def build_opts(folder, browser="none", referer="", hook=None, user_agent=""):
     }
     if getattr(sys, "frozen", False):  # PyInstaller exe: recipients have no ffmpeg on PATH
         opts["ffmpeg_location"] = str(Path(sys._MEIPASS) / "ffmpeg.exe")
-    if browser not in BROWSERS:
-        opts["cookiefile"] = browser  # exported cookies.txt: for browsers whose cookie DB yt-dlp can't read/decrypt
-    elif browser != "none":
-        opts["cookiesfrombrowser"] = (browser,)  # age-gated / login-only videos
+    if cookies != "none":
+        opts["cookiefile"] = cookies  # exported cookies.txt: age-gated / members-only videos
     headers = {}
     if referer.strip():
         headers["Referer"] = referer.strip()  # CDNs often reject raw .m3u8 without it
@@ -136,10 +137,12 @@ class App(ctk.CTk):
         self.title("Grabbit")
         self.resizable(True, False)
         self.folder = ctk.StringVar(value=str(Path.home() / "Downloads"))
-        self.browser = ctk.StringVar(value="none")
+        self.cookies = ctk.StringVar(value="none")
         self.status = ctk.StringVar(value="Ready")
         self.user_agent = ""  # set by Grab from browser
         self.q = queue.Queue()
+        self.stop = threading.Event()  # Cancel: the progress hook raises when set
+        self.partials = set()  # files the current download is writing
 
         def font(size=13, weight="normal"):
             return ctk.CTkFont(FONT, size, weight)
@@ -167,6 +170,9 @@ class App(ctk.CTk):
                                       fg_color="transparent", hover_color=GHOST_HOVER, border_width=1, border_color=BORDER,
                                       text_color=TEXT, command=self.start_grab)
         self.grab_btn.pack(side="left", padx=(10, 0))
+        self.cancel_btn = ctk.CTkButton(actions, text="Cancel", width=90, height=40, corner_radius=10, font=font(14),
+                                        fg_color="transparent", hover_color=GHOST_HOVER, text_color=MUTED,
+                                        command=self.cancel)  # packed only while a download runs
 
         self.bar = ctk.CTkProgressBar(body, height=4, corner_radius=0, fg_color=BORDER, progress_color=ACCENT)  # radius>0 leaves a dot at 0%
         self.bar.set(0)
@@ -192,7 +198,7 @@ class App(ctk.CTk):
         ctk.CTkLabel(self.opts, textvariable=self.folder, font=font(12), text_color=TEXT, anchor="w").grid(row=0, column=1, sticky="ew", pady=row_pady[0])
         ctk.CTkButton(self.opts, text="Change", width=64, height=28, corner_radius=8, command=self.pick_folder,
                       **ghost).grid(row=0, column=2, padx=(8, 12), pady=row_pady[0])
-        ctk.CTkOptionMenu(self.opts, values=BROWSERS + [COOKIE_FILE], variable=self.browser, command=self.pick_cookie_file,
+        ctk.CTkOptionMenu(self.opts, values=["none", COOKIE_FILE], variable=self.cookies, command=self.pick_cookie_file,
                           width=240, height=32, corner_radius=8, dynamic_resizing=False, font=font(12), dropdown_font=font(12),
                           fg_color=SURFACE, button_color=SURFACE, button_hover_color=GHOST_HOVER, text_color=TEXT,
                           ).grid(row=1, column=1, columnspan=2, sticky="ew", padx=(0, 12), pady=row_pady[1])
@@ -222,12 +228,22 @@ class App(ctk.CTk):
             self.folder.set(d)
 
     def pick_cookie_file(self, _):
-        if self.browser.get() == COOKIE_FILE:
-            self.browser.set(filedialog.askopenfilename(filetypes=[("cookies.txt", "*.txt"), ("All files", "*")]) or "none")
+        if self.cookies.get() == COOKIE_FILE:
+            self.cookies.set(filedialog.askopenfilename(filetypes=[("cookies.txt", "*.txt"), ("All files", "*")]) or "none")
 
     def busy(self, on):
         for b in (self.btn, self.grab_btn):
             b.configure(state="disabled" if on else "normal")
+        if not on:
+            self.cancel_btn.pack_forget()
+
+    def cancel(self):
+        self.stop.set()
+        self.cancel_btn.configure(state="disabled", text="Cancelling…")  # not the status line: queued progress overwrites it
+
+    def check_cancel(self):  # worker thread
+        if self.stop.is_set():
+            raise yt_dlp.utils.DownloadCancelled()  # yt-dlp lets this through to run()
 
     def start(self, info=None):
         url = self.url.get().strip()
@@ -237,9 +253,13 @@ class App(ctk.CTk):
         if self.btn.cget("state") == "disabled":
             return
         self.busy(True)
+        self.stop.clear()
+        self.partials = set()
+        self.cancel_btn.configure(state="normal", text="Cancel")
+        self.cancel_btn.pack(side="left", padx=(10, 0))
         self.bar.set(0)
         self.status.set("Starting…")
-        opts = build_opts(self.folder.get(), self.browser.get(), self.referer.get(), self.hook, self.user_agent)
+        opts = build_opts(self.folder.get(), self.cookies.get(), self.referer.get(), self.hook, self.user_agent)
         threading.Thread(target=self.run, args=(opts, info or url), daemon=True).start()
 
     def start_grab(self):
@@ -261,20 +281,21 @@ class App(ctk.CTk):
             self.q.put((0, f"Grab failed: {str(e).splitlines()[0]}"))
             self.q.put(None)
             return
-        path = Path(tempfile.gettempdir()) / "grabbit_cookies.txt"
-        path.write_text(cookies_txt(cookies), encoding="utf-8")
-        self.q.put(lambda: self.grabbed(info, referer, ua, str(path)))
+        GRAB_COOKIES.write_text(cookies_txt(cookies), encoding="utf-8")
+        self.q.put(lambda: self.grabbed(info, referer, ua, str(GRAB_COOKIES)))
 
     def grabbed(self, info, referer, ua, cookie_path):  # main thread
         self.url.set(info["url"])
         self.referer.set(referer)
-        self.browser.set(cookie_path)
+        self.cookies.set(cookie_path)
         self.user_agent = ua
         self.busy(False)
         self.start(info)
 
     def hook(self, d):  # runs on the worker thread: only touch the queue
         if d["status"] == "downloading":
+            self.partials.add(d["filename"])
+            self.check_cancel()
             total = d.get("total_bytes") or d.get("total_bytes_estimate")
             pct = 100 * d.get("downloaded_bytes", 0) / total if total else 0
             eta = f"  ETA {int(d['eta'])}s" if d.get("eta") else ""
@@ -284,16 +305,34 @@ class App(ctk.CTk):
 
     def run(self, opts, target):  # target: a URL, or a yt-dlp info dict from Grab from browser
         folder = Path(opts["outtmpl"]).parent  # read first: YoutubeDL rewrites opts["outtmpl"] into a dict
+        cancelled = False
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
+                def urlopen(req, _urlopen=ydl.urlopen):  # after Cancel, yt-dlp still runs every queued HLS fragment:
+                    self.check_cancel()                  # fail them here, before each sends a request
+                    return _urlopen(req)
+                ydl.urlopen = urlopen
                 if isinstance(target, dict):
                     ydl.process_ie_result(target, download=True)
                 else:
                     ydl.download([target])
             self.q.put((100, f"Done. Saved to {folder}"))
+        except yt_dlp.utils.DownloadCancelled:
+            cancelled = True
         except Exception as e:
             hint = "".join(f"\n{h}" for k, h in HINTS.items() if k in str(e))
             self.q.put((0, f"Failed: {e}{hint}"))
+        if cancelled:
+            gc.collect()  # yt-dlp leaves the .part files open in the cancelled frames, and Windows won't delete open files
+            # X.part, X.part-FragN, X.ytdl and finished-but-unmerged formats; the merged file has another name
+            for name in self.partials:
+                for f in glob.glob(glob.escape(name) + "*"):
+                    with contextlib.suppress(OSError):  # a file left behind beats a window stuck on "Cancelling…"
+                        os.remove(f)
+            self.q.put((0, "Cancelled."))
+        if opts.get("cookiefile") == str(GRAB_COOKIES):  # after the with block: YoutubeDL rewrites the file on close
+            GRAB_COOKIES.unlink(missing_ok=True)
+            self.q.put(lambda: self.cookies.set("none"))
         self.q.put(None)
 
     def poll(self):
@@ -323,3 +362,4 @@ if __name__ == "__main__":
             sys.exit(1)
         sys.exit(0)
     App().mainloop()
+    GRAB_COOKIES.unlink(missing_ok=True)  # app closed mid-download

@@ -16,10 +16,30 @@ The exe is not code-signed, so Windows SmartScreen will show "Windows protected 
    - It takes the first video the page loads. If that turns out to be an ad, grab again.
 3. **Show options** has three settings:
    - **Save to**: where files go.
-   - **Cookies**: for age-restricted or members-only videos. Firefox works directly. Current versions of Chrome, Edge and Brave encrypt their cookies in a way yt-dlp can't read, so export a `cookies.txt` with an extension such as *Get cookies.txt LOCALLY* and choose **cookies.txt…**.
+   - **Cookies**: a `cookies.txt` file exported from your browser, for videos you have to be logged in to watch. See [Videos that need a login](#videos-that-need-a-login).
    - **Referer**: the page a raw stream link came from. Some servers refuse stream links without it.
 
 If something fails, **Copy** puts the full error message on the clipboard.
+
+## Videos that need a login
+
+Age-restricted, members-only and private videos only download if Grabbit can use your login for that site. **Grab from browser** can't help with these: its window is a fresh browser profile that isn't logged in to anything. Instead, export your cookies for the site to a `cookies.txt` file and give Grabbit that file.
+
+1. Install a cookie export extension: [Get cookies.txt LOCALLY](https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc) for Chrome, Edge or Brave, or [cookies.txt](https://addons.mozilla.org/en-US/firefox/addon/cookies-txt/) for Firefox. Don't confuse the first with "Get cookies.txt" (without LOCALLY), which was removed from the Chrome Web Store as malware.
+2. Log in to the site in that browser and open the video's page.
+3. Click the extension and export the cookies for the current site. It saves a `.txt` file.
+4. In Grabbit, click **Show options**, set **Cookies** to **cookies.txt…** and pick the file. Then paste the video link and click **Download**.
+
+**YouTube needs an extra step.** YouTube keeps replacing the login cookies of any tab that has it open, so a file exported from your normal window soon stops working. Export from a private window instead:
+
+1. Allow the extension in private windows. In its details page this is **Allow in Incognito** (Chrome), **Allow in InPrivate** (Edge), **Allow in Private** (Brave) or **Run in Private Windows** (Firefox).
+2. Open a private window and log in to YouTube.
+3. In the same tab, go to `https://www.youtube.com/robots.txt` and export the cookies there.
+4. Close the private window and don't reopen that session.
+
+Using your account with a download tool risks YouTube banning it, temporarily or permanently, so consider a spare account.
+
+The file holds your login for that site: anyone who has it can use your account, so don't share it, and delete it when you're done. When logged-in downloads start failing again, your login in the file has expired; export a new one.
 
 ## Limits
 

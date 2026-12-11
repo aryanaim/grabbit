@@ -3,7 +3,7 @@ from pathlib import Path
 
 import yt_dlp
 
-from downloader import App, build_opts, cookies_txt, find_browser, is_stream, target_info
+from downloader import GRAB_COOKIES, App, build_opts, cookies_txt, find_browser, is_stream, target_info
 
 assert is_stream("https://cdn.x/hls/master.m3u8?token=1", "fetch")
 assert is_stream("https://cdn.x/v/manifest.mpd", "xhr")
@@ -22,7 +22,7 @@ txt = cookies_txt([{"domain": ".site.example", "path": "/", "secure": True, "exp
                    {"domain": "cdn.example", "path": "/", "secure": False, "expires": 2000000000.5, "name": "t", "value": "1"}])
 f = Path(tempfile.mkdtemp()) / "c.txt"
 f.write_text(txt)
-with yt_dlp.YoutubeDL(build_opts("C:/out", browser=str(f))) as ydl:
+with yt_dlp.YoutubeDL(build_opts("C:/out", cookies=str(f))) as ydl:
     assert {(c.domain, c.name) for c in ydl.cookiejar} == {(".site.example", "shield"), ("cdn.example", "t")}
 
 assert build_opts("C:/out", user_agent="UA/1")["http_headers"] == {"User-Agent": "UA/1"}
@@ -36,14 +36,13 @@ assert find_browser() is None or Path(find_browser()).is_file()
 
 o = build_opts("C:/out")
 assert o["outtmpl"].startswith(str(Path("C:/out")))
-assert "cookiesfrombrowser" not in o and "http_headers" not in o
+assert "cookiefile" not in o and "http_headers" not in o
 
-o = build_opts("C:/out", browser="firefox", referer="  https://site.example/page  ")
-assert o["cookiesfrombrowser"] == ("firefox",)
+o = build_opts("C:/out", referer="  https://site.example/page  ")
 assert o["http_headers"] == {"Referer": "https://site.example/page"}
 
-o = build_opts("C:/out", browser="C:/x/cookies.txt")  # anything not a browser name is an exported cookie file
-assert o["cookiefile"] == "C:/x/cookies.txt" and "cookiesfrombrowser" not in o
+o = build_opts("C:/out", cookies="C:/x/cookies.txt")
+assert o["cookiefile"] == "C:/x/cookies.txt"
 
 app = App()
 app.update()
@@ -80,9 +79,55 @@ assert seen == [({"id": "a", "title": "a", "url": "https://x/a.mp4", "ext": "mp4
 app.q.get(), app.q.get()
 
 def fail(self, urls):
-    raise yt_dlp.utils.DownloadError("ERROR: Failed to decrypt with DPAPI. See issue 10927")
+    raise yt_dlp.utils.DownloadError("ERROR: [youtube] a: Sign in to confirm your age. Use --cookies-from-browser or "
+                                     "--cookies for the authentication.")
 yt_dlp.YoutubeDL.download = fail
-app.run(build_opts("C:/out", browser="brave"), "https://x")
-assert "export a cookies.txt" in app.q.get()[1]
+app.run(build_opts("C:/out"), "https://x")
+assert "Export a cookies.txt" in app.q.get()[1]  # yt-dlp's login error speaks CLI: point to the app's Cookies option
+app.q.get()
+
+# Cancel: the hook raises once stop is set, and only this download's leftovers are deleted
+out = Path(tempfile.mkdtemp())
+video, audio = out / "T [x].f1.mp4", out / "T [x].f2.m4a"  # [x]: glob must read the brackets literally
+keep = [out / "T [x].mp4", out / "Other.mp4"]  # an earlier finished download, an unrelated file
+for p in [video, Path(f"{audio}.part"), Path(f"{audio}.part-Frag3"), Path(f"{audio}.ytdl"), *keep]:
+    p.write_text("x")
+def cancelled(self, urls):
+    app.hook({"status": "downloading", "filename": str(video)})  # video format done...
+    app.hook({"status": "downloading", "filename": str(audio)})  # ...audio half way
+    app.stop.set()
+    try:
+        app.hook({"status": "downloading", "filename": str(audio)})
+        raise AssertionError("hook must raise once Cancel is pressed")
+    except yt_dlp.utils.DownloadCancelled:
+        pass
+    self.urlopen("https://x/next-fragment")  # raises DownloadCancelled before any request is sent
+yt_dlp.YoutubeDL.download = cancelled
+app.stop.clear()
+app.run(build_opts(str(out)), "https://x")
+assert list(iter(app.q.get, None))[-1] == (0, "Cancelled.")
+assert sorted(out.iterdir()) == sorted(keep)
+
+# Grab's cookie file is gone after its download (YoutubeDL rewrites it on close), and Cookies goes back to none
+yt_dlp.YoutubeDL.download = lambda self, urls: 0
+GRAB_COOKIES.write_text(txt)
+app.cookies.set(str(GRAB_COOKIES))
+app.run(build_opts("C:/out", cookies=str(GRAB_COOKIES)), "https://x")
+assert not GRAB_COOKIES.exists()
+for item in iter(app.q.get, None):
+    callable(item) and item()
+assert app.cookies.get() == "none"
+app.run(build_opts("C:/out", cookies=str(f)), "https://x")  # the user's own cookies.txt stays
+assert f.exists()
+list(iter(app.q.get, None))
+
+# Cancel shows only while a download runs
+assert not app.cancel_btn.winfo_manager()
+app.url.set("https://x")
+app.start()
+assert app.cancel_btn.winfo_manager() == "pack"
+while app.btn.cget("state") == "disabled":
+    app.update()
+assert not app.cancel_btn.winfo_manager() and app.status.get().startswith("Done")
 app.destroy()
 print("OK")
