@@ -28,9 +28,12 @@ except ImportError:
     VERSION = ""  # source checkout or local build: no version, no update check
 
 # (light, dark) pairs; CustomTkinter picks one from the system theme
-BG, SURFACE, PANEL = ("#FAFAFA", "#0F0F11"), ("#FFFFFF", "#1C1C20"), ("#F4F4F5", "#151517")
-BORDER, TEXT, MUTED = ("#E4E4E7", "#2E2E33"), ("#18181B", "#FAFAFA"), ("#71717A", "#A1A1AA")
-ACCENT, ACCENT_HOVER, GHOST_HOVER = ("#4F46E5", "#6366F1"), ("#4338CA", "#4F46E5"), ("#F4F4F5", "#27272A")
+# black and white only: every color is a neutral gray (R = G = B)
+BG, PANEL, BORDER, OUTLINE = ("#FFFFFF", "#0A0A0A"), ("#F5F5F5", "#171717"), ("#E5E5E5", "#262626"), ("#D4D4D4", "#404040")
+TEXT, MUTED, FAINT = ("#0A0A0A", "#FAFAFA"), ("#737373", "#A3A3A3"), ("#A3A3A3", "#525252")
+PRIMARY, PRIMARY_HOVER, ON_PRIMARY = TEXT, ("#262626", "#D4D4D4"), BG  # the main button is the text color, inverted
+HOVER = ("#EBEBEB", "#222222")  # visible on both BG and PANEL
+RADIUS = 6
 FONT = "Segoe UI" if sys.platform == "win32" else None  # None: CustomTkinter's macOS system font
 
 COOKIE_FILE = "cookies.txt…"
@@ -215,15 +218,17 @@ class App(ctk.CTk):
         def font(size=13, weight="normal"):
             return ctk.CTkFont(FONT, size, weight)
 
-        field = {"corner_radius": 10, "fg_color": SURFACE, "border_color": BORDER, "border_width": 1, "text_color": TEXT}
-        ghost = {"fg_color": "transparent", "hover_color": GHOST_HOVER, "text_color": MUTED, "font": font(12)}
+        field = {"corner_radius": RADIUS, "fg_color": BG, "border_color": OUTLINE, "border_width": 1, "text_color": TEXT,
+                 "placeholder_text_color": FAINT}
+        ghost = {"fg_color": "transparent", "hover_color": HOVER, "text_color": MUTED, "font": font(12), "corner_radius": RADIUS}
 
         body = ctk.CTkFrame(self, fg_color="transparent")
         body.pack(fill="both", expand=True, padx=32, pady=28)
         body.columnconfigure(0, weight=1)
         ctk.CTkLabel(body, text="Grabbit", font=font(22, "bold"), text_color=TEXT).grid(row=0, sticky="w")
-        self.update_btn = ctk.CTkButton(body, text="", height=28, corner_radius=8, fg_color="transparent", hover_color=GHOST_HOVER,
-                                        text_color=ACCENT, font=font(12, "bold"), command=lambda: webbrowser.open(RELEASES))
+        self.update_btn = ctk.CTkButton(body, text="", height=28, corner_radius=RADIUS, fg_color="transparent", hover_color=HOVER,
+                                        text_color=TEXT, font=ctk.CTkFont(FONT, 12, underline=True),
+                                        command=lambda: webbrowser.open(RELEASES))
         self.update_btn.grid(row=0, sticky="e")
         self.update_btn.grid_remove()  # shown by show_update
         ctk.CTkLabel(body, text="Paste a link, or grab it from the page in your browser.", font=font(13),
@@ -236,26 +241,28 @@ class App(ctk.CTk):
 
         actions = ctk.CTkFrame(body, fg_color="transparent")
         actions.grid(row=3, sticky="w", pady=(12, 0))
-        self.btn = ctk.CTkButton(actions, text="Download", height=40, corner_radius=10, font=font(14, "bold"),
-                                 fg_color=ACCENT, hover_color=ACCENT_HOVER, command=self.start)
+        self.btn = ctk.CTkButton(actions, text="Download", height=40, corner_radius=RADIUS, font=font(14, "bold"),
+                                 fg_color=PRIMARY, hover_color=PRIMARY_HOVER, text_color=ON_PRIMARY,
+                                 text_color_disabled=MUTED, command=self.start)
         self.btn.pack(side="left")
-        self.grab_btn = ctk.CTkButton(actions, text="Grab from browser", height=40, corner_radius=10, font=font(14),
-                                      fg_color="transparent", hover_color=GHOST_HOVER, border_width=1, border_color=BORDER,
-                                      text_color=TEXT, command=self.start_grab)
+        self.grab_btn = ctk.CTkButton(actions, text="Grab from browser", height=40, corner_radius=RADIUS, font=font(14),
+                                      fg_color="transparent", hover_color=HOVER, border_width=1, border_color=OUTLINE,
+                                      text_color=TEXT, text_color_disabled=FAINT, command=self.start_grab)
         self.grab_btn.pack(side="left", padx=(10, 0))
-        self.cancel_btn = ctk.CTkButton(actions, text="Cancel", width=90, height=40, corner_radius=10, font=font(14),
-                                        fg_color="transparent", hover_color=GHOST_HOVER, text_color=MUTED,
+        self.cancel_btn = ctk.CTkButton(actions, text="Cancel", width=90, height=40, corner_radius=RADIUS, font=font(14),
+                                        fg_color="transparent", hover_color=HOVER, text_color=MUTED, text_color_disabled=FAINT,
                                         command=self.cancel)  # packed only while a download runs
 
-        self.bar = ctk.CTkProgressBar(body, height=4, corner_radius=0, fg_color=BORDER, progress_color=ACCENT)  # radius>0 leaves a dot at 0%
+        self.bar = ctk.CTkProgressBar(body, height=3, corner_radius=0, fg_color=BORDER, progress_color=TEXT)  # radius>0 leaves a dot at 0%
         self.bar.set(0)
         self.bar.grid(row=4, sticky="ew", pady=(26, 10))
         status_row = ctk.CTkFrame(body, fg_color="transparent")
         status_row.grid(row=5, sticky="ew")
         status_row.columnconfigure(0, weight=1)
-        ctk.CTkLabel(status_row, textvariable=self.status, font=font(12), text_color=MUTED, anchor="w", justify="left",
-                     wraplength=470).grid(row=0, column=0, sticky="ew")
-        self.copy_btn = ctk.CTkButton(status_row, text="Copy", width=52, height=26, corner_radius=8, command=self.copy_status, **ghost)
+        self.status_label = ctk.CTkLabel(status_row, textvariable=self.status, font=font(12), text_color=MUTED, anchor="w",
+                                         justify="left", wraplength=470)
+        self.status_label.grid(row=0, column=0, sticky="ew")
+        self.copy_btn = ctk.CTkButton(status_row, text="Copy", width=52, height=26, command=self.copy_status, **ghost)
         self.copy_btn.grid(row=0, column=1, sticky="ne", padx=(8, 0))
         self.status.trace_add("write", self.show_copy)
         self.show_copy()
@@ -265,22 +272,25 @@ class App(ctk.CTk):
                                       fg_color="transparent", hover=False, text_color=MUTED, font=font(12), cursor="hand2",
                                       command=self.toggle_options)
         self.opts_btn.grid(row=6, sticky="w", pady=(18, 0))
-        self.opts = ctk.CTkFrame(body, fg_color=PANEL, corner_radius=12)
+        self.opts = ctk.CTkFrame(body, fg_color=PANEL, corner_radius=RADIUS + 2)
         self.opts.columnconfigure(1, weight=1)
         row_pady = [(14, 6), 6, (6, 14)]  # same per row for label and control, so they line up
         for r, label in enumerate(["Save to", "Cookies", "Referer"]):
             ctk.CTkLabel(self.opts, text=label, font=font(12), text_color=MUTED).grid(row=r, column=0, sticky="w", padx=(16, 12), pady=row_pady[r])
         ctk.CTkLabel(self.opts, textvariable=self.folder, font=font(12), text_color=TEXT, anchor="w").grid(row=0, column=1, sticky="ew", pady=row_pady[0])
-        ctk.CTkButton(self.opts, text="Change", width=64, height=28, corner_radius=8, command=self.pick_folder,
+        ctk.CTkButton(self.opts, text="Change", width=64, height=28, command=self.pick_folder,
                       **ghost).grid(row=0, column=2, padx=(8, 12), pady=row_pady[0])
         ctk.CTkOptionMenu(self.opts, values=["none", COOKIE_FILE], variable=self.cookies, command=self.pick_cookie_file,
-                          width=240, height=32, corner_radius=8, dynamic_resizing=False, font=font(12), dropdown_font=font(12),
-                          fg_color=SURFACE, button_color=SURFACE, button_hover_color=GHOST_HOVER, text_color=TEXT,
+                          width=240, height=32, corner_radius=RADIUS, dynamic_resizing=False, font=font(12), dropdown_font=font(12),
+                          fg_color=BG, button_color=BG, button_hover_color=HOVER, text_color=TEXT,
+                          dropdown_fg_color=BG, dropdown_hover_color=HOVER, dropdown_text_color=TEXT,
                           ).grid(row=1, column=1, columnspan=2, sticky="ew", padx=(0, 12), pady=row_pady[1])
         ref_entry = ctk.CTkEntry(self.opts, height=32, font=font(12), placeholder_text="Page the video plays on (optional)", **field)
         ref_entry.grid(row=2, column=1, columnspan=2, sticky="ew", padx=(0, 12), pady=row_pady[2])
         self.referer = EntryText(ref_entry)
         self.paste_menu(ref_entry)
+        for entry in (url_entry, ref_entry):  # selected text: gray, not the system's blue (CTkEntry doesn't expose these)
+            entry._entry.configure(selectbackground="#737373", selectforeground="#FFFFFF")
 
         self.bind("<Return>", lambda e: self.start())
         self.protocol("WM_DELETE_WINDOW", self.close)
@@ -312,8 +322,10 @@ class App(ctk.CTk):
         # a windowed build has no console, so an error in a Tk callback would otherwise vanish
         self.status.set(f"Failed: unexpected error: {val!r}")
 
-    def show_copy(self, *_):  # Copy is for error text only
-        if self.status.get().startswith(("Failed", "Grab failed")):
+    def show_copy(self, *_):  # errors: Copy, and full-strength text instead of red
+        error = self.status.get().startswith(("Failed", "Grab failed"))
+        self.status_label.configure(text_color=TEXT if error else MUTED)
+        if error:
             self.copy_btn.grid()
         else:
             self.copy_btn.grid_remove()
