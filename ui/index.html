@@ -12,6 +12,7 @@
 :root {
   --bg: #fff; --text: #000; --gray: #666; --caption: #707070; --faint: #a3a3a3; --line: #e0e0e0;
   --bar: #616161; --bar-text: #fff;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #0a0a0a; --text: #fff; --gray: #a3a3a3; --caption: #8c8c8c; --faint: #525252; --line: #2a2a2a; --bar: #1f1f1f; }
@@ -21,15 +22,15 @@
 html, body { height: 100%; }
 body {
   display: flex; flex-direction: column;
-  font: 400 16px/1.5 "Kantumruy Pro", Arial, sans-serif;
+  font: 400 14px/1.5 "Kantumruy Pro", Arial, sans-serif;
   color: var(--text); background: var(--bg);
   user-select: none; -webkit-font-smoothing: antialiased; cursor: default;
 }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 button:disabled { cursor: default; }
 input {
-  width: 100%; height: 44px; padding: 0 14px;
-  font: inherit; font-size: 14px; color: var(--text); background: var(--bg);
+  width: 100%; height: 36px; padding: 0 12px;
+  font: inherit; font-size: 13px; color: var(--text); background: var(--bg);
   border: 1px solid var(--line); border-radius: 0; outline: none; user-select: text;
   transition: border-color .2s;
 }
@@ -38,41 +39,55 @@ input::placeholder { color: var(--faint); }
 [hidden] { display: none !important; }
 
 .caption, .link { font-size: 11px; line-height: 1.4; letter-spacing: .12em; text-transform: uppercase; color: var(--caption); }
-.link { padding: 4px 2px; transition: color .2s; }
+.link { padding: 4px 2px; transition: color .2s ease, transform .12s var(--ease-out); }
 .link:hover { color: var(--text); }
 .link:disabled { color: var(--faint); }
 
-main { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 48px 56px 32px; overflow: auto; }
-h1 { font-size: 24px; font-weight: 300; line-height: 1.2; letter-spacing: .02em; text-transform: uppercase; color: var(--gray); }
-header { text-align: center; margin-bottom: 32px; }
-header .caption { margin-top: 8px; }
-#update { position: fixed; top: 20px; right: 24px; color: var(--text); }
-nav { display: flex; gap: 32px; margin-top: 16px; }
+main { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 28px 32px 20px; overflow: auto; }
+main > * { flex-shrink: 0; }  /* a short window scrolls instead of squashing the fields */
+h1 { font-size: 16px; font-weight: 300; line-height: 1.2; letter-spacing: .08em; text-transform: uppercase; color: var(--gray); }
+header { text-align: center; margin-bottom: 20px; }
+header .caption { margin-top: 4px; }
+#update { position: fixed; top: 12px; right: 16px; color: var(--text); }
+nav { display: flex; gap: 24px; margin-top: 10px; }
 
-#statusrow { width: 100%; display: flex; gap: 16px; align-items: flex-start; margin-top: 32px; }
-#status { flex: 1; font-size: 13px; line-height: 1.6; color: var(--gray); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+#statusrow { width: 100%; display: flex; gap: 16px; align-items: flex-start; margin-top: 20px; }
+#status { flex: 1; font-size: 12px; line-height: 1.6; color: var(--gray); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; transition: color .2s ease; }
 body.error #status { color: var(--text); }
 
-#options { width: 100%; margin-top: 28px; border-bottom: 1px solid var(--line); }
-.row { display: grid; grid-template-columns: 96px 1fr auto; gap: 16px; align-items: center; min-height: 56px; border-top: 1px solid var(--line); }
-.row .value { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row input { grid-column: 2 / 4; height: 36px; font-size: 13px; }
-.row .actions { display: flex; gap: 20px; }
+#options { width: 100%; margin-top: 20px; border-bottom: 1px solid var(--line); }
+.row { display: grid; grid-template-columns: 80px 1fr auto; gap: 12px; align-items: center; min-height: 44px; border-top: 1px solid var(--line); }
+.row .value { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row input { grid-column: 2 / 4; height: 30px; font-size: 12px; }
+.row .actions { display: flex; gap: 16px; }
 
 footer {
   position: relative; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
-  padding: 16px 32px 18px; background: var(--bar); color: var(--bar-text);
+  padding: 12px 20px; background: var(--bar); color: var(--bar-text);
 }
 footer .caption { color: var(--bar-text); }
-#progress { position: absolute; top: 0; left: 0; height: 2px; width: 0; background: var(--text); transition: width .25s linear; }
-#pct { font-size: 40px; line-height: 1; }
-#action { justify-self: end; font-size: 32px; font-weight: 300; line-height: 1; letter-spacing: .02em; text-transform: uppercase; transition: opacity .2s; }
+#progress { position: absolute; top: 0; left: 0; width: 100%; height: 2px; background: var(--text); transform: scaleX(0); transform-origin: left; transition: transform .25s linear; }
+#pct { font-size: 14px; line-height: 1; }
+#action { justify-self: end; font-size: 14px; line-height: 1; letter-spacing: .1em; text-transform: uppercase; transition: opacity .2s ease, transform .12s var(--ease-out); }
 #action:hover:not(:disabled) { opacity: .75; }
 #action:disabled { opacity: .45; }
 
 #menu { position: fixed; z-index: 10; min-width: 120px; background: var(--bg); border: 1px solid var(--line); }
-#menu button { display: block; width: 100%; padding: 10px 14px; text-align: left; }
+#menu button { display: block; width: 100%; padding: 8px 12px; text-align: left; }
 #menu button:hover { background: var(--line); }
+
+/* Motion. Transitions, not keyframes: they pick up from where they are, so quick repeat clicks and the
+   10-a-second progress updates never restart. allow-discrete keeps a hidden element on screen while it fades
+   out; engines without it drop that declaration and keep the plain one above, so things just appear. */
+#copy { transition: color .2s ease, opacity .2s var(--ease-out), transform .12s var(--ease-out), display .2s allow-discrete; }
+#options { transition: opacity .2s var(--ease-out), transform .2s var(--ease-out), display .2s allow-discrete; }
+#copy[hidden], #options[hidden] { opacity: 0; }
+@starting-style { #copy, #options { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {  /* reduced motion keeps the fades and drops the movement */
+  #options[hidden] { transform: translateY(-8px); }
+  @starting-style { #options { transform: translateY(-8px); } }
+  button:active:not(:disabled) { transform: scale(.97); }
+}
 </style>
 </head>
 <body>
@@ -139,14 +154,14 @@ window.ui = {
     }
     if ("pct" in s) {
       $("pct").textContent = Math.round(s.pct) + "%";
-      $("progress").style.width = s.pct + "%";
+      $("progress").style.transform = `scaleX(${s.pct / 100})`;
     }
     if ("busy" in s) {
       $("grab").disabled = s.busy;
       $("action").disabled = s.busy;  // grabbing: nothing to cancel yet
-      if (!s.busy) { downloading = false; $("action").textContent = "Download"; }
+      if (!s.busy) { downloading = false; label("Download"); }
     }
-    if (s.downloading) { downloading = true; $("action").textContent = "Cancel"; $("action").disabled = false; }
+    if (s.downloading) { downloading = true; label("Cancel"); $("action").disabled = false; }
     if ("folder" in s) { $("folder").textContent = s.folder; $("where").textContent = "Saving to " + name(s.folder); }
     if ("cookies" in s) {
       const none = s.cookies === "none";
@@ -163,9 +178,18 @@ window.ui = {
 const call = (method, ...args) =>
   api()[method](...args).catch(e => ui.update({status: "Failed: unexpected error: " + (e.message || e)}));
 
+// the Download / Cancel / Cancelling label fades in when it changes instead of snapping
+function label(text) {
+  const action = $("action");
+  if (action.textContent === text) return;
+  action.textContent = text;
+  // only a start keyframe: it fades up to whatever opacity the button has (dimmed while Cancelling); same curve as --ease-out
+  action.animate([{opacity: 0, offset: 0}], {duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)"});
+}
+
 function act() {
   if (downloading) {
-    $("action").textContent = "Cancelling";
+    label("Cancelling");
     $("action").disabled = true;
     call("cancel");
   } else if (!$("action").disabled) {

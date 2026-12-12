@@ -383,7 +383,7 @@ def check_window():
 def main():
     app = App()
     app._window = webview.create_window(f"Grabbit {VERSION}".strip(), str(UI / "index.html"), js_api=app,
-                                        width=760, height=640, min_size=(600, 520))
+                                        width=600, height=480, min_size=(480, 400))
     app._window.events.closing += app._closing
     webview.start()
     GRAB_COOKIES.unlink(missing_ok=True)  # closed mid-download
