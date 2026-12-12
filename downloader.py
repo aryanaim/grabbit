@@ -3,6 +3,7 @@ import contextlib
 import gc
 import glob
 import hashlib
+import json
 import os
 import queue
 import re
@@ -10,6 +11,8 @@ import sys
 import tempfile
 import threading
 import tkinter
+import urllib.request
+import webbrowser
 from pathlib import Path
 from tkinter import filedialog
 from urllib.parse import urlsplit
@@ -20,6 +23,10 @@ from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
 
 if sys.platform == "win32":
     import winreg
+try:
+    from grabbit_version import VERSION  # written by build.bat / build.sh for release builds
+except ImportError:
+    VERSION = ""  # source checkout or local build: no version, no update check
 
 # (light, dark) pairs; CustomTkinter picks one from the system theme
 BG, SURFACE, PANEL = ("#FAFAFA", "#0F0F11"), ("#FFFFFF", "#1C1C20"), ("#F4F4F5", "#151517")
@@ -41,6 +48,7 @@ HINTS = {  # any of these substrings in an error -> what the user should do
     ("getaddrinfo", "Name or service not known", "nodename nor servname", "timed out"):
         "Couldn't reach the site. Check your internet connection and try again.",
 }
+RELEASES = "https://github.com/aryanaim/grabbit/releases/latest"
 GRAB_COOKIES = Path(tempfile.gettempdir()) / "grabbit_cookies.txt"  # the grabbed site's login cookies: deleted after use
 
 
@@ -80,6 +88,21 @@ def reject_live(info, *, incomplete):
 def with_scheme(url):
     """'example.com/v' -> 'https://example.com/v': without a scheme yt-dlp and the browser reject it with cryptic errors."""
     return url if re.match(r"[a-z][a-z0-9+.-]*://", url, re.I) else "https://" + url
+
+
+def version_key(tag):
+    return tuple(int(n) for n in re.findall(r"\d+", tag))
+
+
+def newer_release(current):
+    """The latest release's tag if it's newer than current, else None (also when GitHub can't be reached)."""
+    api = "https://api.github.com/repos/aryanaim/grabbit/releases/latest"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(api, headers={"User-Agent": "Grabbit"}), timeout=10) as r:
+            tag = json.load(r)["tag_name"]
+        return tag if version_key(tag) > version_key(current) else None
+    except Exception:  # offline, rate-limited, no releases: just don't offer an update
+        return None
 
 
 def bundled_node():
@@ -178,7 +201,7 @@ class App(ctk.CTk):
     def __init__(self):
         ctk.set_appearance_mode("system")  # light/dark follows Windows
         super().__init__(fg_color=BG)
-        self.title("Grabbit")
+        self.title(f"Grabbit {VERSION}".strip())
         self.resizable(True, False)
         self.folder = ctk.StringVar(value=str(Path.home() / "Downloads"))
         self.cookies = ctk.StringVar(value="none")
@@ -198,6 +221,10 @@ class App(ctk.CTk):
         body.pack(fill="both", expand=True, padx=32, pady=28)
         body.columnconfigure(0, weight=1)
         ctk.CTkLabel(body, text="Grabbit", font=font(22, "bold"), text_color=TEXT).grid(row=0, sticky="w")
+        self.update_btn = ctk.CTkButton(body, text="", height=28, corner_radius=8, fg_color="transparent", hover_color=GHOST_HOVER,
+                                        text_color=ACCENT, font=font(12, "bold"), command=lambda: webbrowser.open(RELEASES))
+        self.update_btn.grid(row=0, sticky="e")
+        self.update_btn.grid_remove()  # shown by show_update
         ctk.CTkLabel(body, text="Paste a link, or grab it from the page in your browser.", font=font(13),
                      text_color=MUTED).grid(row=1, sticky="w", pady=(2, 18))
 
@@ -258,6 +285,16 @@ class App(ctk.CTk):
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.wm_geometry("")  # shrink-wrap to content (CTk starts at a fixed 600x500)
         self.poll()
+        if VERSION:
+            threading.Thread(target=self.check_update, daemon=True).start()
+
+    def check_update(self):  # worker thread
+        if tag := newer_release(VERSION):
+            self.q.put(lambda: self.show_update(tag))
+
+    def show_update(self, tag):
+        self.update_btn.configure(text=f"Update available: {tag}")
+        self.update_btn.grid()
 
     def paste_menu(self, entry):
         # CTkEntry has no right-click menu, and Ctrl+V doesn't work in Tk on some non-Latin keyboard layouts
@@ -449,6 +486,7 @@ if __name__ == "__main__":
         page_url, folder = smoke.split("|")
         try:
             App().destroy()  # the window builds (Tcl/Tk and CustomTkinter files made it into the bundle)
+            assert VERSION == os.environ.get("GRABBIT_VERSION", VERSION), "release version missing from the build"
             info, referer, ua, _ = grab(page_url)
             with yt_dlp.YoutubeDL(build_opts(folder, referer=referer, user_agent=ua)) as ydl:
                 # without ffmpeg yt-dlp only warns here, but real merged downloads (YouTube) would fail

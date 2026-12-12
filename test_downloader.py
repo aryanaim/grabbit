@@ -5,8 +5,9 @@ from pathlib import Path
 
 import yt_dlp
 
-from downloader import (GRAB_COOKIES, App, build_opts, cookies_txt, find_browser, is_stream, reject_live, target_info,
-                        with_scheme)
+from downloader import (GRAB_COOKIES, VERSION, App, build_opts, cookies_txt, find_browser, is_stream, newer_release,
+                        reject_live, target_info, with_scheme)
+from downloader import version_key as downloader_version_key
 
 assert is_stream("https://cdn.x/hls/master.m3u8?token=1", "fetch")
 assert is_stream("https://cdn.x/v/manifest.mpd", "xhr")
@@ -35,6 +36,8 @@ try:
 except yt_dlp.utils.DownloadError as e:
     assert "live stream" in str(e) and not list(live.iterdir())
 assert reject_live({"is_live": False}, incomplete=False) is None
+assert downloader_version_key("v1.0.10") > downloader_version_key("v1.0.9") > downloader_version_key("1.0.0")
+assert newer_release("v999.0.0") is None  # newest already, or offline: no update offered
 assert with_scheme("example.com/v") == "https://example.com/v" and with_scheme("HTTP://x/v") == "HTTP://x/v"
 
 # grabbed browser cookies must load in yt-dlp, session cookies (expires -1) included
@@ -69,6 +72,10 @@ assert o["cookiefile"] == "C:/x/cookies.txt"
 app = App()
 app.update()
 assert app.url.get() == ""  # placeholder text must never read as a URL
+assert VERSION == "" and app.title() == "Grabbit"  # source checkout: no version in the title, no update check
+assert not app.update_btn.winfo_manager()
+app.show_update("v1.2.3")
+assert app.update_btn.winfo_manager() == "grid" and app.update_btn.cget("text") == "Update available: v1.2.3"
 assert not app.opts.grid_info()  # options start folded away
 app.toggle_options()
 assert app.opts.grid_info() and app.opts_btn.cget("text") == "Hide options"

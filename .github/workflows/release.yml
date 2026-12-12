@@ -20,9 +20,12 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       build: ${{ steps.check.outputs.build }}
+      version: ${{ steps.check.outputs.version }}
     steps:
       - uses: actions/checkout@v5
       - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           norm() { sed -E 's/\.0+([0-9])/.\1/g' <<< "$1"; }  # PyPI says 2026.12.6 for yt-dlp's 2026.12.06
           latest=$(norm "$(curl -fsS https://pypi.org/pypi/yt-dlp/json | jq -r .info.version)")
@@ -32,11 +35,17 @@ jobs:
           if [ "$latest" != "$current" ] || [ "${{ github.event_name }}" = workflow_dispatch ]; then
             echo build=true >> "$GITHUB_OUTPUT"
           fi
+          # the next patch version: built into the apps (title bar, update check) and used as the release tag
+          last=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          IFS=. read -r major minor patch <<< "${last#v}"
+          echo "version=v$major.$minor.$((patch + 1))" >> "$GITHUB_OUTPUT"
 
   windows:
     needs: check
     if: needs.check.outputs.build == 'true'
     runs-on: windows-latest
+    env:
+      GRABBIT_VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -87,6 +96,8 @@ jobs:
     needs: check
     if: needs.check.outputs.build == 'true'
     runs-on: macos-latest  # Apple Silicon
+    env:
+      GRABBIT_VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -118,7 +129,9 @@ jobs:
           for _ in $(seq 120); do curl -fsS -m 2 -o /dev/null http://127.0.0.1:8765/index.html && break; sleep 1; done
           curl -fsS -m 2 -o /dev/null http://127.0.0.1:8765/index.html
           hdiutil attach dist/Grabbit.dmg -nobrowse -mountpoint "$dir/dmg"
-          GRABBIT_SMOKE="http://127.0.0.1:8765/index.html|$dir/out" "$dir/dmg/Grabbit.app/Contents/MacOS/Grabbit" &
+          # no CA certificates at OpenSSL's default paths, like on a Mac without this runner's Python: the app must bring its own
+          SSL_CERT_FILE=/nonexistent SSL_CERT_DIR=/nonexistent \
+            GRABBIT_SMOKE="http://127.0.0.1:8765/index.html|$dir/out" "$dir/dmg/Grabbit.app/Contents/MacOS/Grabbit" &
           app=$!
           for _ in $(seq 180); do kill -0 $app 2> /dev/null || break; sleep 1; done
           if kill -0 $app 2> /dev/null; then kill $app; echo "Grabbit did not exit within 3 minutes"; exit 1; fi
@@ -133,7 +146,7 @@ jobs:
             dist/THIRD_PARTY_NOTICES-macOS.md
 
   publish:
-    needs: [windows, macos]
+    needs: [check, windows, macos]
     if: github.event_name == 'schedule' || inputs.publish
     runs-on: ubuntu-latest
     steps:
@@ -147,9 +160,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          last=$(gh release view --json tagName -q .tagName)
-          IFS=. read -r major minor patch <<< "${last#v}"
-          tag="v$major.$minor.$((patch + 1))"
+          tag="${{ needs.check.outputs.version }}"
           ytdlp=$(grep -oP '^\| yt-dlp \| \K[^ |]+' artifacts/windows/THIRD_PARTY_NOTICES.md)
           cp artifacts/windows/THIRD_PARTY_NOTICES.md .  # with the versions the Windows build used
           git config user.name "github-actions[bot]"

@@ -22,6 +22,8 @@ Get it from the [Releases](../../releases) page. There is nothing else to instal
 
 If something fails, **Copy** puts the full error message on the clipboard.
 
+Grabbit has no accounts, tracking or analytics. Apart from the videos you download, the only request it makes is a check with GitHub for a newer release when the app starts.
+
 ## Videos that need a login
 
 Age-restricted, members-only and private videos only download if Grabbit can use your login for that site. **Grab from browser** can't help with these: its window is a fresh browser profile that isn't logged in to anything. Instead, export your cookies for the site to a `cookies.txt` file and give Grabbit that file.
@@ -45,7 +47,7 @@ The file holds your login for that site: anyone who has it can use your account,
 ## Limits
 
 - DRM-protected video (Widevine and similar) can't be downloaded.
-- Sites change often. When downloads start failing, a newer yt-dlp usually fixes it. A new Grabbit release is built automatically each week that yt-dlp has a new version, so download the latest release, or rebuild (the build scripts pull the newest yt-dlp).
+- Sites change often. When downloads start failing, a newer yt-dlp usually fixes it. A new Grabbit release is built automatically each week that yt-dlp has a new version, and the app shows **Update available** next to its title when one is out. Download it from the link, or rebuild (the build scripts pull the newest yt-dlp).
 
 ## Build from source
 

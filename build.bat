@@ -8,6 +8,9 @@ if not defined PYTHON set PYTHON=python
 for /f "delims=" %%i in ('where ffmpeg 2^>nul') do if not defined FFMPEG set "FFMPEG=%%i"
 if not defined FFMPEG (echo ffmpeg not found on PATH & exit /b 1)
 %PYTHON% -m pip install -q -U yt-dlp yt-dlp-ejs || exit /b 1
+rem the release workflow sets GRABBIT_VERSION (shown in the title bar, used for the update check)
+if exist grabbit_version.py del grabbit_version.py
+if defined GRABBIT_VERSION echo VERSION = "%GRABBIT_VERSION%"> grabbit_version.py
 %PYTHON% -m PyInstaller --noconfirm --onefile --windowed --name Grabbit ^
   --add-binary "%FFMPEG%;." --collect-data playwright --collect-data customtkinter downloader.py || exit /b 1
 %PYTHON% update_notices.py "%FFMPEG%" || exit /b 1
