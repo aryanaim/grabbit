@@ -2,18 +2,21 @@
 import contextlib
 import gc
 import glob
+import hashlib
 import os
 import queue
 import re
 import sys
 import tempfile
 import threading
+import tkinter
 from pathlib import Path
 from tkinter import filedialog
 from urllib.parse import urlsplit
 
 import customtkinter as ctk
 import yt_dlp
+from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
 
 if sys.platform == "win32":
     import winreg
@@ -25,24 +28,32 @@ ACCENT, ACCENT_HOVER, GHOST_HOVER = ("#4F46E5", "#6366F1"), ("#4338CA", "#4F46E5
 FONT = "Segoe UI" if sys.platform == "win32" else None  # None: CustomTkinter's macOS system font
 
 COOKIE_FILE = "cookies.txt…"
-HINTS = {  # error substring -> what the user should do
-    "--cookies": "This video needs you to be logged in. Export a cookies.txt from your browser and pick it under "
-                 "Show options > Cookies. Step by step: https://github.com/aryanaim/grabbit#videos-that-need-a-login",
-    "Unsupported URL": "No video found on this page (site not supported, or behind a bot check). "
-                       "Click 'Grab from browser' with the page URL, then play the video in the window that opens.",
+HINTS = {  # any of these substrings in an error -> what the user should do
+    ("--cookies",): "This video needs you to be logged in. Export a cookies.txt from your browser and pick it under "
+                    "Show options > Cookies. Step by step: https://github.com/aryanaim/grabbit#videos-that-need-a-login",
+    ("Unsupported URL",): "No video found on this page (site not supported, or behind a bot check). "
+                          "Click 'Grab from browser' with the page URL, then play the video in the window that opens.",
+    ("HTTP Error 403",): "The site refused the download. Try 'Grab from browser', or set the Referer under Show options.",
+    ("HTTP Error 404",): "The video wasn't found. The link may have expired: copy it again from the page.",
+    ("DRM",): "This video is DRM-protected, so it can't be downloaded.",
+    ("Errno 28", "No space left"): "Your disk is full. Free up space or pick another folder under Show options > Save to.",
+    ("Errno 13", "Permission denied"): "Grabbit can't write to that folder. Pick another one under Show options > Save to.",
+    ("getaddrinfo", "Name or service not known", "nodename nor servname", "timed out"):
+        "Couldn't reach the site. Check your internet connection and try again.",
 }
 GRAB_COOKIES = Path(tempfile.gettempdir()) / "grabbit_cookies.txt"  # the grabbed site's login cookies: deleted after use
 
 
 def build_opts(folder, cookies="none", referer="", hook=None, user_agent=""):
     opts = {
-        "outtmpl": str(Path(folder) / "%(title).150B [%(id)s].%(ext)s"),  # cap title: Windows path limit
+        "outtmpl": str(Path(folder) / "%(title).150B [%(grab_id,id)s].%(ext)s"),  # cap title: Windows path limit
         "format": "bv*+ba/b",
         "merge_output_format": "mp4",
         "noplaylist": True,
         "concurrent_fragment_downloads": 4,
         "color": {"stdout": "never", "stderr": "never"},  # error text is shown in the GUI
         "progress_hooks": [hook] if hook else [],
+        "match_filter": reject_live,
     }
     if getattr(sys, "frozen", False):  # PyInstaller exe: recipients have no ffmpeg on PATH
         opts["ffmpeg_location"] = str(Path(sys._MEIPASS) / ("ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"))
@@ -58,6 +69,17 @@ def build_opts(folder, cookies="none", referer="", hook=None, user_agent=""):
     if headers:
         opts["http_headers"] = headers
     return opts
+
+
+def reject_live(info, *, incomplete):
+    # yt-dlp records live streams with an ffmpeg that never reports progress, so Cancel couldn't stop it
+    if info.get("is_live"):
+        raise yt_dlp.utils.DownloadError("This is a live stream. Grabbit can only download videos that have finished airing.")
+
+
+def with_scheme(url):
+    """'example.com/v' -> 'https://example.com/v': without a scheme yt-dlp and the browser reject it with cryptic errors."""
+    return url if re.match(r"[a-z][a-z0-9+.-]*://", url, re.I) else "https://" + url
 
 
 def bundled_node():
@@ -80,12 +102,14 @@ def is_stream(url, resource_type):
 
 def target_info(stream, title):
     """What to hand yt-dlp for a grabbed stream."""
+    # stream ids are often just "master" or "index": a hash of the URL keeps two pages with the same title apart
+    grab_id = hashlib.sha1(stream.encode()).hexdigest()[:8]
     if is_manifest(stream):  # let yt-dlp parse it (quality selection), but name the file after the page
-        return {"_type": "url_transparent", "url": stream, "title": title}
+        return {"_type": "url_transparent", "url": stream, "title": title, "grab_id": grab_id}
     # direct file: yt-dlp's generic extractor takes the extension from the URL (remote_control.php -> "php") and refuses it
     vid = Path(urlsplit(stream).path.rstrip("/")).stem or "video"
     # shortcut: assumes mp4 (what <video> almost always gets); a webm would save fine but with the wrong extension
-    return {"id": vid, "title": title or vid, "url": stream, "ext": "mp4"}
+    return {"id": vid, "title": title or vid, "url": stream, "ext": "mp4", "grab_id": grab_id}
 
 
 def cookies_txt(cookies):
@@ -107,10 +131,10 @@ def find_browser():
         return None
     for exe in ("brave.exe", "chrome.exe"):
         for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
-            try:
-                return winreg.QueryValue(root, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}")
-            except OSError:
-                pass
+            with contextlib.suppress(OSError):
+                path = winreg.QueryValue(root, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}")
+                if Path(path).is_file():  # an uninstalled browser can leave its App Paths entry behind
+                    return path
     return None
 
 
@@ -144,7 +168,10 @@ class EntryText:
 
     def set(self, text):
         self.entry.delete(0, "end")
-        self.entry.insert(0, text)
+        if text:  # inserting "" would hide the placeholder
+            self.entry.insert(0, text)
+        elif self.entry.focus_get() is not self.entry._entry:  # CTkEntry starts out thinking it has focus, so it
+            self.entry._activate_placeholder()                  # never shows the placeholder again on its own
 
 
 class App(ctk.CTk):
@@ -177,6 +204,7 @@ class App(ctk.CTk):
         url_entry = ctk.CTkEntry(body, width=540, height=46, font=font(14), placeholder_text="Paste a video link…", **field)
         url_entry.grid(row=2, sticky="ew")
         self.url = EntryText(url_entry)
+        self.paste_menu(url_entry)
 
         actions = ctk.CTkFrame(body, fg_color="transparent")
         actions.grid(row=3, sticky="w", pady=(12, 0))
@@ -224,11 +252,28 @@ class App(ctk.CTk):
         ref_entry = ctk.CTkEntry(self.opts, height=32, font=font(12), placeholder_text="Page the video plays on (optional)", **field)
         ref_entry.grid(row=2, column=1, columnspan=2, sticky="ew", padx=(0, 12), pady=row_pady[2])
         self.referer = EntryText(ref_entry)
+        self.paste_menu(ref_entry)
 
         self.bind("<Return>", lambda e: self.start())
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.wm_geometry("")  # shrink-wrap to content (CTk starts at a fixed 600x500)
         self.poll()
+
+    def paste_menu(self, entry):
+        # CTkEntry has no right-click menu, and Ctrl+V doesn't work in Tk on some non-Latin keyboard layouts
+        menu = tkinter.Menu(entry, tearoff=0)
+        menu.add_command(label="Paste", command=lambda: self.paste_into(entry))
+        for button in ("<Button-2>", "<Control-Button-1>") if sys.platform == "darwin" else ("<Button-3>",):
+            entry.bind(button, lambda e: menu.tk_popup(e.x_root, e.y_root))
+
+    def paste_into(self, entry):
+        with contextlib.suppress(tkinter.TclError):  # empty or non-text clipboard
+            EntryText(entry).set(self.clipboard_get().strip())
+
+    def report_callback_exception(self, exc, val, tb):
+        # a windowed build has no console, so an error in a Tk callback would vanish and could leave the buttons locked
+        self.busy(False)
+        self.status.set(f"Failed: unexpected error: {val!r}")
 
     def show_copy(self, *_):  # Copy is for error text only
         if self.status.get().startswith(("Failed", "Grab failed")):
@@ -282,7 +327,7 @@ class App(ctk.CTk):
             raise yt_dlp.utils.DownloadCancelled()  # yt-dlp lets this through to run()
 
     def start(self, info=None):
-        url = self.url.get().strip()
+        url = with_scheme(self.url.get().strip()) if self.url.get().strip() else ""
         if not url:
             self.status.set("Paste a URL first.")
             return
@@ -299,7 +344,7 @@ class App(ctk.CTk):
         threading.Thread(target=self.run, args=(opts, info or url), daemon=True).start()
 
     def start_grab(self):
-        url = self.url.get().strip()
+        url = with_scheme(self.url.get().strip()) if self.url.get().strip() else ""
         if not url:
             self.status.set("Paste the video page URL first.")
             return
@@ -313,11 +358,12 @@ class App(ctk.CTk):
     def run_grab(self, url):
         try:
             info, referer, ua, cookies = grab(url)
+            GRAB_COOKIES.write_text(cookies_txt(cookies), encoding="utf-8")
         except Exception as e:
-            self.q.put((0, f"Grab failed: {str(e).splitlines()[0]}"))
+            msg = (str(e).strip() or type(e).__name__).splitlines()[0]
+            self.q.put((0, "Grab cancelled: the browser window was closed." if "has been closed" in msg else f"Grab failed: {msg}"))
             self.q.put(None)
             return
-        GRAB_COOKIES.write_text(cookies_txt(cookies), encoding="utf-8")
         self.q.put(lambda: self.grabbed(info, referer, ua, str(GRAB_COOKIES)))
 
     def grabbed(self, info, referer, ua, cookie_path):  # main thread
@@ -340,7 +386,15 @@ class App(ctk.CTk):
             self.q.put((100, "Merging with ffmpeg…"))
 
     def run(self, opts, target):  # target: a URL, or a yt-dlp info dict from Grab from browser
+        try:
+            self.download(opts, target)
+        finally:
+            self.q.put(None)  # whatever happened, unlock the buttons
+
+    def download(self, opts, target):
         folder = Path(opts["outtmpl"]).parent  # read first: YoutubeDL rewrites opts["outtmpl"] into a dict
+        # a finished video's file must never be deleted by a later Cancel (playlists, channels)
+        opts["post_hooks"] = [lambda _: self.partials.clear()]
         cancelled = False
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
@@ -356,7 +410,7 @@ class App(ctk.CTk):
         except yt_dlp.utils.DownloadCancelled:
             cancelled = True
         except Exception as e:
-            hint = "".join(f"\n{h}" for k, h in HINTS.items() if k in str(e))
+            hint = "".join(f"\n{h}" for keys, h in HINTS.items() if any(k in str(e) for k in keys))
             self.q.put((0, f"Failed: {e}{hint}"))
         if cancelled:
             gc.collect()  # yt-dlp leaves the .part files open in the cancelled frames, and Windows won't delete open files
@@ -367,9 +421,14 @@ class App(ctk.CTk):
                         os.remove(f)
             self.q.put((0, "Cancelled."))
         if opts.get("cookiefile") == str(GRAB_COOKIES):  # after the with block: YoutubeDL rewrites the file on close
-            GRAB_COOKIES.unlink(missing_ok=True)
-            self.q.put(lambda: self.cookies.set("none"))
-        self.q.put(None)
+            with contextlib.suppress(OSError):  # still locked: the unlink at exit gets it
+                GRAB_COOKIES.unlink(missing_ok=True)
+            self.q.put(self.forget_grab)
+
+    def forget_grab(self):  # main thread: the grab's cookies, Referer and browser User-Agent were for that download only
+        self.cookies.set("none")
+        self.referer.set("")
+        self.user_agent = ""
 
     def poll(self):
         while not self.q.empty():
@@ -389,9 +448,13 @@ if __name__ == "__main__":
     if smoke := os.environ.get("GRABBIT_SMOKE"):  # build check for the exe: "page_url|folder", grab + download, exit code
         page_url, folder = smoke.split("|")
         try:
+            App().destroy()  # the window builds (Tcl/Tk and CustomTkinter files made it into the bundle)
             info, referer, ua, _ = grab(page_url)
             with yt_dlp.YoutubeDL(build_opts(folder, referer=referer, user_agent=ua)) as ydl:
+                # without ffmpeg yt-dlp only warns here, but real merged downloads (YouTube) would fail
+                assert FFmpegPostProcessor(ydl).available, "bundled ffmpeg not found"
                 ydl.process_ie_result(info, download=True)
+                ydl.urlopen("https://api.github.com/zen").read()  # HTTPS works: the bundle can verify certificates
         except BaseException:  # a --windowed exe has no console: leave the traceback next to the output
             import traceback
             Path(folder, "smoke_error.txt").write_text(traceback.format_exc())
