@@ -1,0 +1,19 @@
+#!/bin/sh
+# Builds dist/Grabbit.dmg on an Apple Silicon Mac: Grabbit.app with yt-dlp, ffmpeg and the Playwright driver inside.
+# Run it from a Python environment with requirements.txt installed and a static ffmpeg on PATH.
+# Re-run whenever sites stop working: it pulls the latest yt-dlp first.
+set -e
+cd "$(dirname "$0")"
+PYTHON=${PYTHON:-python3}
+FFMPEG=${FFMPEG:-$(command -v ffmpeg || true)}
+[ -n "$FFMPEG" ] || { echo "ffmpeg not found on PATH"; exit 1; }
+"$PYTHON" -m pip install -q -U yt-dlp
+"$PYTHON" -m PyInstaller --noconfirm --windowed --name Grabbit \
+  --add-binary "$FFMPEG:." --collect-data playwright --collect-data customtkinter downloader.py
+"$PYTHON" update_notices.py "$FFMPEG" dist/THIRD_PARTY_NOTICES-macOS.md
+rm -rf build/dmg dist/Grabbit.dmg
+mkdir -p build/dmg
+cp -R dist/Grabbit.app build/dmg/
+ln -s /Applications build/dmg/Applications  # drag-to-install
+hdiutil create -volname Grabbit -srcfolder build/dmg -format UDZO dist/Grabbit.dmg
+echo "Built dist/Grabbit.dmg"

@@ -31,7 +31,7 @@ assert build_opts("C:/out", user_agent="UA/1")["http_headers"] == {"User-Agent":
 import sys
 assert "ffmpeg_location" not in build_opts("C:/out")  # dev run: ffmpeg from PATH
 sys.frozen, sys._MEIPASS = True, "C:/bundle"  # inside the PyInstaller exe: use the bundled ffmpeg
-assert build_opts("C:/out")["ffmpeg_location"] == str(Path("C:/bundle/ffmpeg.exe"))
+assert build_opts("C:/out")["ffmpeg_location"] == str(Path("C:/bundle", "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"))
 del sys.frozen, sys._MEIPASS
 assert find_browser() is None or Path(find_browser()).is_file()
 

@@ -8,7 +8,6 @@ import re
 import sys
 import tempfile
 import threading
-import winreg
 from pathlib import Path
 from tkinter import filedialog
 from urllib.parse import urlsplit
@@ -16,11 +15,14 @@ from urllib.parse import urlsplit
 import customtkinter as ctk
 import yt_dlp
 
-# (light, dark) pairs; CustomTkinter picks one from the Windows theme
+if sys.platform == "win32":
+    import winreg
+
+# (light, dark) pairs; CustomTkinter picks one from the system theme
 BG, SURFACE, PANEL = ("#FAFAFA", "#0F0F11"), ("#FFFFFF", "#1C1C20"), ("#F4F4F5", "#151517")
 BORDER, TEXT, MUTED = ("#E4E4E7", "#2E2E33"), ("#18181B", "#FAFAFA"), ("#71717A", "#A1A1AA")
 ACCENT, ACCENT_HOVER, GHOST_HOVER = ("#4F46E5", "#6366F1"), ("#4338CA", "#4F46E5"), ("#F4F4F5", "#27272A")
-FONT = "Segoe UI"
+FONT = "Segoe UI" if sys.platform == "win32" else None  # None: CustomTkinter's macOS system font
 
 COOKIE_FILE = "cookies.txt…"
 HINTS = {  # error substring -> what the user should do
@@ -43,7 +45,7 @@ def build_opts(folder, cookies="none", referer="", hook=None, user_agent=""):
         "progress_hooks": [hook] if hook else [],
     }
     if getattr(sys, "frozen", False):  # PyInstaller exe: recipients have no ffmpeg on PATH
-        opts["ffmpeg_location"] = str(Path(sys._MEIPASS) / "ffmpeg.exe")
+        opts["ffmpeg_location"] = str(Path(sys._MEIPASS) / ("ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"))
     if cookies != "none":
         opts["cookiefile"] = cookies  # exported cookies.txt: age-gated / members-only videos
     headers = {}
@@ -87,7 +89,13 @@ def cookies_txt(cookies):
 
 
 def find_browser():
-    """Installed Brave or Chrome (Windows App Paths). None makes Playwright use its own Chromium."""
+    """Installed Brave or Chrome (Windows App Paths, macOS Applications folders). None makes Playwright use its own Chromium."""
+    if sys.platform == "darwin":
+        for app in ("Brave Browser", "Google Chrome"):
+            for folder in (Path("/Applications"), Path.home() / "Applications"):
+                if (exe := folder / f"{app}.app" / "Contents" / "MacOS" / app).is_file():
+                    return str(exe)
+        return None
     for exe in ("brave.exe", "chrome.exe"):
         for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
             try:

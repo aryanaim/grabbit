@@ -33,14 +33,12 @@ jobs:
             echo build=true >> "$GITHUB_OUTPUT"
           fi
 
-  release:
+  windows:
     needs: check
     if: needs.check.outputs.build == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -78,25 +76,93 @@ jobs:
           if ($exe.ExitCode -ne 0) { Get-Content "$dir\out\smoke_error.txt" -ErrorAction SilentlyContinue; throw "Grabbit.exe exited with $($exe.ExitCode)" }
           Get-ChildItem "$dir\out\*.mp4" -ErrorAction Stop | Format-Table Name, Length
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: |
+            dist/Grabbit.exe
+            THIRD_PARTY_NOTICES.md
+
+  macos:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: macos-latest  # Apple Silicon
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install FFmpeg (static build by Martin Riedl)
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/ffmpeg.zip" https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffmpeg.zip
+          unzip -q "$RUNNER_TEMP/ffmpeg.zip" -d "$RUNNER_TEMP/ffmpeg"
+          chmod +x "$RUNNER_TEMP/ffmpeg/ffmpeg"
+          echo "$RUNNER_TEMP/ffmpeg" >> "$GITHUB_PATH"
+
+      - run: pip install -r requirements.txt
+      - run: python test_downloader.py
+
+      - name: Build (also writes dist/THIRD_PARTY_NOTICES-macOS.md)
+        run: sh build.sh
+
+      - name: Smoke test the app inside the dmg
+        run: |
+          # same check as on Windows, run from the mounted dmg that people download
+          dir="$RUNNER_TEMP/smoke"
+          mkdir -p "$dir/site/hls" "$dir/out" "$dir/dmg"
+          ffmpeg -loglevel error -f lavfi -i testsrc2=size=640x360:rate=30 -t 10 -c:v libx264 -g 30 -hls_time 1 -hls_playlist_type vod "$dir/site/hls/index.m3u8"
+          echo '<title>Smoke Test</title><script>fetch("hls/index.m3u8")</script>' > "$dir/site/index.html"
+          python -m http.server 8765 -d "$dir/site" > /dev/null 2>&1 &
+          # on the Mac runner the server can take ~40 s to accept connections (macOS vetting the new python): wait for it
+          for _ in $(seq 120); do curl -fsS -m 2 -o /dev/null http://127.0.0.1:8765/index.html && break; sleep 1; done
+          curl -fsS -m 2 -o /dev/null http://127.0.0.1:8765/index.html
+          hdiutil attach dist/Grabbit.dmg -nobrowse -mountpoint "$dir/dmg"
+          GRABBIT_SMOKE="http://127.0.0.1:8765/index.html|$dir/out" "$dir/dmg/Grabbit.app/Contents/MacOS/Grabbit" &
+          app=$!
+          for _ in $(seq 180); do kill -0 $app 2> /dev/null || break; sleep 1; done
+          if kill -0 $app 2> /dev/null; then kill $app; echo "Grabbit did not exit within 3 minutes"; exit 1; fi
+          wait $app || { cat "$dir/out/smoke_error.txt"; exit 1; }
+          ls -l "$dir"/out/*.mp4
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: |
+            dist/Grabbit.dmg
+            dist/THIRD_PARTY_NOTICES-macOS.md
+
+  publish:
+    needs: [windows, macos]
+    if: github.event_name == 'schedule' || inputs.publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
       - name: Publish the next patch version
-        if: github.event_name == 'schedule' || inputs.publish
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           last=$(gh release view --json tagName -q .tagName)
           IFS=. read -r major minor patch <<< "${last#v}"
           tag="v$major.$minor.$((patch + 1))"
-          ytdlp=$(python -c "from importlib.metadata import version; print(version('yt-dlp'))")
+          ytdlp=$(grep -oP '^\| yt-dlp \| \K[^ |]+' artifacts/windows/THIRD_PARTY_NOTICES.md)
+          cp artifacts/windows/THIRD_PARTY_NOTICES.md .  # with the versions the Windows build used
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add THIRD_PARTY_NOTICES.md
           git diff --cached --quiet || git commit -m "Update third-party versions for $tag"
           git push origin HEAD:main
-          gh release create "$tag" dist/Grabbit.exe THIRD_PARTY_NOTICES.md --target "$(git rev-parse HEAD)" --title "Grabbit $tag" --notes "Built with yt-dlp $ytdlp.
+          gh release create "$tag" --target "$(git rev-parse HEAD)" --title "Grabbit $tag" --notes "Built with yt-dlp $ytdlp. Nothing to install, and FFmpeg is included.
 
-          Download \`Grabbit.exe\` below and run it. There is nothing to install, and FFmpeg is included.
+          **Windows:** download \`Grabbit.exe\` and run it. It isn't code-signed, so SmartScreen warns the first time: click **More info**, then **Run anyway**.
 
-          The exe is not code-signed, so Windows SmartScreen warns the first time you run it: click **More info**, then **Run anyway**.
+          **macOS (Apple Silicon):** download \`Grabbit.dmg\`, open it and drag Grabbit to Applications. It isn't signed by Apple, so the first time you open it macOS says it can't verify it: click **Done**, then go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
 
-          The exe bundles FFmpeg (GPL-3.0) and other third-party software under their own licenses. See \`THIRD_PARTY_NOTICES.md\`, attached below."
+          Both bundle FFmpeg (GPL-3.0) and other third-party software under their own licenses: see \`THIRD_PARTY_NOTICES.md\` (Windows) and \`THIRD_PARTY_NOTICES-macOS.md\` (macOS), attached below." \
+            artifacts/windows/dist/Grabbit.exe artifacts/windows/THIRD_PARTY_NOTICES.md \
+            artifacts/macos/Grabbit.dmg artifacts/macos/THIRD_PARTY_NOTICES-macOS.md

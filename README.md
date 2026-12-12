@@ -1,12 +1,13 @@
 # Grabbit
 
-A small Windows app for saving videos from the web. It is built on [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [FFmpeg](https://ffmpeg.org), so it handles every site yt-dlp supports, plus direct HLS (`.m3u8`) and DASH (`.mpd`) stream links. For pages yt-dlp can't read, **Grab from browser** opens the page in a real browser window and picks up the video stream when you press play.
+A small app for Windows and macOS for saving videos from the web. It is built on [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [FFmpeg](https://ffmpeg.org), so it handles every site yt-dlp supports, plus direct HLS (`.m3u8`) and DASH (`.mpd`) stream links. For pages yt-dlp can't read, **Grab from browser** opens the page in a real browser window and picks up the video stream when you press play.
 
 ## Download
 
-Get `Grabbit.exe` from the [Releases](../../releases) page. It is a single file with nothing to install; FFmpeg is included.
+Get it from the [Releases](../../releases) page. There is nothing else to install; FFmpeg is included. If you'd rather not trust a prebuilt app, [build it yourself](#build-from-source).
 
-The exe is not code-signed, so Windows SmartScreen will show "Windows protected your PC" the first time. Click **More info**, then **Run anyway**. If you'd rather not trust a prebuilt exe, [build it yourself](#build-from-source).
+- **Windows:** download `Grabbit.exe` and run it. It is not code-signed, so Windows SmartScreen shows "Windows protected your PC" the first time. Click **More info**, then **Run anyway**.
+- **macOS** (Apple Silicon, M1 or newer): download `Grabbit.dmg`, open it and drag Grabbit into Applications. It is not signed by Apple, so the first time you open it macOS says it can't verify the app. Click **Done**, then open **System Settings → Privacy & Security**, scroll down to the message about Grabbit and click **Open Anyway**.
 
 ## How to use it
 
@@ -44,11 +45,11 @@ The file holds your login for that site: anyone who has it can use your account,
 ## Limits
 
 - DRM-protected video (Widevine and similar) can't be downloaded.
-- Sites change often. When downloads start failing, a newer yt-dlp usually fixes it. A new Grabbit release is built automatically each week that yt-dlp has a new version, so download the latest release, or rebuild (`build.bat` pulls the newest yt-dlp).
+- Sites change often. When downloads start failing, a newer yt-dlp usually fixes it. A new Grabbit release is built automatically each week that yt-dlp has a new version, so download the latest release, or rebuild (the build scripts pull the newest yt-dlp).
 
 ## Build from source
 
-You need Windows, Python 3.12 and FFmpeg on your `PATH`.
+You need Python 3.12 and FFmpeg on your `PATH`. On Windows:
 
 ```bat
 python -m venv .venv
@@ -63,9 +64,11 @@ rem build dist\Grabbit.exe
 build.bat
 ```
 
-With conda, activate the environment before running `build.bat`. PyInstaller needs the environment's `Library\bin` on `PATH` to find the Tcl/Tk DLLs; without it the exe builds but won't start.
+On an Apple Silicon Mac, set up the same way (`python3 -m venv .venv`, `source .venv/bin/activate`, `pip install -r requirements.txt`) with a static FFmpeg build on your `PATH`, such as the one from [ffmpeg.martin-riedl.de](https://ffmpeg.martin-riedl.de), then run `sh build.sh`. It builds `dist/Grabbit.dmg`.
 
-To check a built exe without clicking through the UI, set `GRABBIT_SMOKE` to `page_url|output_folder` and run it. It grabs the first stream from the page, downloads it and exits with code 0. On failure it exits with 1 and writes `smoke_error.txt` to the output folder.
+With conda on Windows, activate the environment before running `build.bat`. PyInstaller needs the environment's `Library\bin` on `PATH` to find the Tcl/Tk DLLs; without it the exe builds but won't start.
+
+To check a build without clicking through the UI, set `GRABBIT_SMOKE` to `page_url|output_folder` and run it (on macOS, run `Grabbit.app/Contents/MacOS/Grabbit`). It grabs the first stream from the page, downloads it and exits with code 0. On failure it exits with 1 and writes `smoke_error.txt` to the output folder.
 
 ## Use it responsibly
 
@@ -73,4 +76,4 @@ Only download videos you have the right to download, and respect each site's ter
 
 ## License
 
-The code in this repository is under the [MIT License](LICENSE). The release exe bundles third-party software under its own licenses, including FFmpeg under the GPL. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The code in this repository is under the [MIT License](LICENSE). The release builds bundle third-party software under its own licenses, including FFmpeg under the GPL. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); each release also attaches the notices for its macOS build.
