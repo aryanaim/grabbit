@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Grabbit</title>
+<style>
+/* After silosilosilo.com: white, neutral grays, square corners, thin uppercase titles,
+   tiny letter-spaced captions, and a gray action bar along the bottom. */
+@font-face { font-family: "Kantumruy Pro"; src: url("fonts/KantumruyPro-Light.ttf") format("truetype"); font-weight: 300; }
+@font-face { font-family: "Kantumruy Pro"; src: url("fonts/KantumruyPro-Regular.ttf") format("truetype"); font-weight: 400; }
+
+:root {
+  --bg: #fff; --text: #000; --gray: #666; --caption: #707070; --faint: #a3a3a3; --line: #e0e0e0;
+  --bar: #616161; --bar-text: #fff;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0a0a0a; --text: #fff; --gray: #a3a3a3; --caption: #8c8c8c; --faint: #525252; --line: #2a2a2a; --bar: #1f1f1f; }
+}
+
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; }
+body {
+  display: flex; flex-direction: column;
+  font: 400 16px/1.5 "Kantumruy Pro", Arial, sans-serif;
+  color: var(--text); background: var(--bg);
+  user-select: none; -webkit-font-smoothing: antialiased; cursor: default;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+button:disabled { cursor: default; }
+input {
+  width: 100%; height: 44px; padding: 0 14px;
+  font: inherit; font-size: 14px; color: var(--text); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 0; outline: none; user-select: text;
+  transition: border-color .2s;
+}
+input:focus { border-color: var(--gray); }
+input::placeholder { color: var(--faint); }
+[hidden] { display: none !important; }
+
+.caption, .link { font-size: 11px; line-height: 1.4; letter-spacing: .12em; text-transform: uppercase; color: var(--caption); }
+.link { padding: 4px 2px; transition: color .2s; }
+.link:hover { color: var(--text); }
+.link:disabled { color: var(--faint); }
+
+main { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 48px 56px 32px; overflow: auto; }
+h1 { font-size: 24px; font-weight: 300; line-height: 1.2; letter-spacing: .02em; text-transform: uppercase; color: var(--gray); }
+header { text-align: center; margin-bottom: 32px; }
+header .caption { margin-top: 8px; }
+#update { position: fixed; top: 20px; right: 24px; color: var(--text); }
+nav { display: flex; gap: 32px; margin-top: 16px; }
+
+#statusrow { width: 100%; display: flex; gap: 16px; align-items: flex-start; margin-top: 32px; }
+#status { flex: 1; font-size: 13px; line-height: 1.6; color: var(--gray); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+body.error #status { color: var(--text); }
+
+#options { width: 100%; margin-top: 28px; border-bottom: 1px solid var(--line); }
+.row { display: grid; grid-template-columns: 96px 1fr auto; gap: 16px; align-items: center; min-height: 56px; border-top: 1px solid var(--line); }
+.row .value { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row input { grid-column: 2 / 4; height: 36px; font-size: 13px; }
+.row .actions { display: flex; gap: 20px; }
+
+footer {
+  position: relative; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+  padding: 16px 32px 18px; background: var(--bar); color: var(--bar-text);
+}
+footer .caption { color: var(--bar-text); }
+#progress { position: absolute; top: 0; left: 0; height: 2px; width: 0; background: var(--text); transition: width .25s linear; }
+#pct { font-size: 40px; line-height: 1; }
+#action { justify-self: end; font-size: 32px; font-weight: 300; line-height: 1; letter-spacing: .02em; text-transform: uppercase; transition: opacity .2s; }
+#action:hover:not(:disabled) { opacity: .75; }
+#action:disabled { opacity: .45; }
+
+#menu { position: fixed; z-index: 10; min-width: 120px; background: var(--bg); border: 1px solid var(--line); }
+#menu button { display: block; width: 100%; padding: 10px 14px; text-align: left; }
+#menu button:hover { background: var(--line); }
+</style>
+</head>
+<body>
+<button id="update" class="link" hidden></button>
+
+<main>
+  <header>
+    <h1>Grabbit</h1>
+    <p class="caption">Paste a link, or grab it from the page in your browser</p>
+  </header>
+  <input id="url" type="text" placeholder="Paste a video link" spellcheck="false" autocomplete="off" autofocus>
+  <nav>
+    <button id="grab" class="link">Grab from browser</button>
+    <button id="toggle" class="link">Show options</button>
+  </nav>
+  <div id="statusrow">
+    <p id="status">Ready</p>
+    <button id="copy" class="link" hidden>Copy</button>
+  </div>
+  <section id="options" hidden>
+    <div class="row">
+      <span class="caption">Save to</span>
+      <span id="folder" class="value"></span>
+      <div class="actions"><button id="change" class="link">Change</button></div>
+    </div>
+    <div class="row">
+      <span class="caption">Cookies</span>
+      <span id="cookies" class="value">None</span>
+      <div class="actions">
+        <button id="choose" class="link">Choose</button>
+        <button id="clear" class="link" hidden>Clear</button>
+      </div>
+    </div>
+    <div class="row">
+      <span class="caption">Referer</span>
+      <input id="referer" type="text" placeholder="Page the video plays on (optional)" spellcheck="false" autocomplete="off">
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div id="progress"></div>
+  <span id="pct">0%</span>
+  <span id="where" class="caption"></span>
+  <button id="action">Download</button>
+</footer>
+
+<div id="menu" class="link" hidden><button id="paste" class="link">Paste</button></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const api = () => window.pywebview.api;
+const name = path => path.split(/[\\/]/).filter(Boolean).pop() || path;
+let downloading = false;
+
+// Python pushes state here (downloader.py App._ui); any subset of these keys
+window.ui = {
+  update(s) {
+    if ("status" in s) {
+      $("status").textContent = s.status;
+      const error = /^(Failed|Grab failed)/.test(s.status);
+      document.body.classList.toggle("error", error);
+      $("copy").hidden = !error;
+    }
+    if ("pct" in s) {
+      $("pct").textContent = Math.round(s.pct) + "%";
+      $("progress").style.width = s.pct + "%";
+    }
+    if ("busy" in s) {
+      $("grab").disabled = s.busy;
+      $("action").disabled = s.busy;  // grabbing: nothing to cancel yet
+      if (!s.busy) { downloading = false; $("action").textContent = "Download"; }
+    }
+    if (s.downloading) { downloading = true; $("action").textContent = "Cancel"; $("action").disabled = false; }
+    if ("folder" in s) { $("folder").textContent = s.folder; $("where").textContent = "Saving to " + name(s.folder); }
+    if ("cookies" in s) {
+      const none = s.cookies === "none";
+      $("cookies").textContent = none ? "None" : name(s.cookies);
+      $("clear").hidden = none;
+    }
+    if ("url" in s) $("url").value = s.url;
+    if ("referer" in s) $("referer").value = s.referer;
+    if ("update" in s) { $("update").textContent = "Update available: " + s.update; $("update").hidden = false; }
+  },
+};
+
+// a JS -> Python call that failed must show up, never vanish
+const call = (method, ...args) =>
+  api()[method](...args).catch(e => ui.update({status: "Failed: unexpected error: " + (e.message || e)}));
+
+function act() {
+  if (downloading) {
+    $("action").textContent = "Cancelling";
+    $("action").disabled = true;
+    call("cancel");
+  } else if (!$("action").disabled) {
+    call("download", $("url").value, $("referer").value);
+  }
+}
+
+$("action").onclick = act;
+$("grab").onclick = () => call("grab", $("url").value);
+$("toggle").onclick = () => {
+  $("options").hidden = !$("options").hidden;
+  $("toggle").textContent = $("options").hidden ? "Show options" : "Hide options";
+};
+$("change").onclick = () => call("pick_folder");
+$("choose").onclick = () => call("pick_cookies");
+$("clear").onclick = () => call("clear_cookies");
+$("update").onclick = () => call("open_releases");
+$("copy").onclick = () => {
+  const area = Object.assign(document.createElement("textarea"), {value: $("status").textContent});
+  document.body.append(area);
+  area.select();
+  document.execCommand("copy");
+  area.remove();
+};
+for (const id of ["url", "referer"]) {
+  $(id).addEventListener("keydown", e => { if (e.key === "Enter") act(); });
+}
+
+// right-click Paste on the two fields: pywebview turns the web view's own menu off, and a page
+// can't read the clipboard without a prompt, so Python reads it
+let target = null;
+document.addEventListener("contextmenu", e => {
+  e.preventDefault();
+  target = e.target.tagName === "INPUT" ? e.target : null;
+  $("menu").hidden = !target;
+  if (target) Object.assign($("menu").style, {left: e.clientX + "px", top: e.clientY + "px"});
+});
+document.addEventListener("click", () => { $("menu").hidden = true; });
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("menu").hidden = true; });
+$("paste").onclick = async () => {
+  const text = (await call("clipboard")) || "";
+  if (target) { target.value = text.trim(); target.focus(); }
+};
+
+window.addEventListener("pywebviewready", async () => {
+  await document.fonts.ready;  // so the smoke test sees the bundled font loaded
+  const s = await call("ready");
+  if (s) ui.update({folder: s.folder});
+});
+</script>
+</body>
+</html>

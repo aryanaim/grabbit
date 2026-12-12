@@ -1,4 +1,5 @@
 import hashlib
+import json
 import tempfile
 import time
 from pathlib import Path
@@ -7,7 +8,7 @@ import yt_dlp
 
 from downloader import (GRAB_COOKIES, VERSION, App, build_opts, cookies_txt, find_browser, is_stream, newer_release,
                         reject_live, target_info, with_scheme)
-from downloader import caps, version_key as downloader_version_key
+from downloader import version_key as downloader_version_key
 
 assert is_stream("https://cdn.x/hls/master.m3u8?token=1", "fetch")
 assert is_stream("https://cdn.x/v/manifest.mpd", "xhr")
@@ -70,80 +71,101 @@ assert o["http_headers"] == {"Referer": "https://site.example/page"}
 o = build_opts("C:/out", cookies="C:/x/cookies.txt")
 assert o["cookiefile"] == "C:/x/cookies.txt"
 
-app = App()
-app.update()
-assert app.url.get() == ""  # placeholder text must never read as a URL
-assert VERSION == "" and app.title() == "Grabbit"  # source checkout: no version in the title, no update check
-assert not app.update_btn.winfo_manager()
-assert app.family == "Kantumruy Pro"  # bundled, loaded on Windows and macOS
-app.show_update("v1.2.3")
-assert app.update_btn.winfo_manager() == "grid" and app.update_btn.cget("text") == caps("Update available: v1.2.3")
-assert not app.opts.grid_info()  # options start folded away
-app.toggle_options()
-assert app.opts.grid_info() and app.opts_btn.cget("text") == caps("Hide options")
-app.toggle_options()
-assert not app.opts.grid_info()
-app.start()  # empty URL: must not start a download
-assert "URL" in app.status.get() and app.btn.cget("state") == "normal"
-app.start_grab()  # same guard for grabbing
-assert "URL" in app.status.get() and app.grab_btn.cget("state") == "normal"
+# The window: a stand-in records what Python sends the page (ui.update), so this runs without a display
+class FakeWindow:
+    def __init__(self):
+        self.pushed, self.hidden, self.destroyed, self.dialog = [], False, False, None
+
+    def run_js(self, script):
+        assert script.startswith("ui.update(") and script.endswith(")")
+        self.pushed.append(json.loads(script[len("ui.update("):-1]))
+
+    def create_file_dialog(self, *args, **kwargs):
+        return self.dialog
+
+    def hide(self):
+        self.hidden = True
+
+    def destroy(self):
+        self.destroyed = True
+
+
+def page(app):  # what the page shows now: every push merged, latest wins
+    state = {}
+    for push in app._window.pushed:
+        state.update(push)
+    return state
+
+
+def settle(app):  # wait for the worker thread to finish
+    assert app._busy.acquire(timeout=10)
+    app._busy.release()
+
+
 import downloader
-real_find, downloader.find_browser = downloader.find_browser, lambda: None  # recipient without Brave/Chrome
-app.url.set("https://site.example/v/1")
-app.start_grab()
-assert "Brave or Google Chrome" in app.status.get() and app.grab_btn.cget("state") == "normal"
+app = App()
+app._window = FakeWindow()
+assert VERSION == "" and app.ready() == {"folder": str(Path.home() / "Downloads")}  # source checkout: no update check
+api = {n for n in dir(app) if not n.startswith("_")}  # what pywebview hands the page: methods only, no state
+assert api == {"ready", "download", "grab", "cancel", "pick_folder", "pick_cookies", "clear_cookies", "open_releases",
+               "clipboard"}, api
+assert isinstance(app.clipboard(), str)
+
+app.download("   ")  # empty URL: must not start a download
+assert page(app)["status"] == "Paste a URL first." and not app._busy.locked()
+app.grab("")
+assert page(app)["status"] == "Paste the video page URL first." and not app._busy.locked()
+real_find, downloader.find_browser = downloader.find_browser, lambda: None  # a PC without Brave/Chrome
+app.grab("https://site.example/v/1")
+assert "Brave or Google Chrome" in page(app)["status"] and not app._busy.locked()
 downloader.find_browser = real_find
-app.url.set("")
-app.referer.set("https://x")
-app.referer.set("")
-assert app.referer.entry._entry.get() == "Page the video plays on (optional)"  # clearing an unfocused field keeps its placeholder
-app.clipboard_clear()
-app.clipboard_append("  https://pasted.example/v  ")
-app.paste_into(app.url.entry)  # the right-click Paste
-assert app.url.get() == "https://pasted.example/v"
-app.url.set("")
-app.after(0, lambda: 1 / 0)  # an error in a Tk callback must show up, not vanish (no console in the windowed build)
-app.update()
-assert app.status.get().startswith("Failed: unexpected error: ZeroDivisionError")
-app.q.put(lambda: 1 / 0)  # a failing handed-back callable must not stop the queue polling
-app.q.put((50, "still polling"))
-end = time.time() + 1
-while time.time() < end:
-    app.update()
-assert app.status.get() == "still polling"  # Copy only shows for errors
-app.status.set("Failed: ERROR: HTTP Error 403\nhint")
-assert app.copy_btn.winfo_manager() == "grid"
-app.copy_btn.invoke()
-assert app.clipboard_get() == "Failed: ERROR: HTTP Error 403\nhint"
-app.status.set("Starting…")  # a new download hides it again
-assert not app.copy_btn.winfo_manager()
-app.status.set("Grab failed: Target closed")
-assert app.copy_btn.winfo_manager() == "grid"
+
+# Save to and Cookies come from Python's file dialogs
+app._window.dialog = (str(Path("C:/picked")),)
+app.pick_folder()
+assert page(app)["folder"] == str(Path("C:/picked")) and app._folder == str(Path("C:/picked"))
+app._window.dialog = ("C:/x/cookies.txt",)
+app.pick_cookies()
+assert page(app)["cookies"] == "C:/x/cookies.txt" and app._cookies == "C:/x/cookies.txt"
+app.clear_cookies()
+assert page(app)["cookies"] == "none" and app._cookies == "none"
+app._window.dialog = None  # dialog cancelled: nothing changes
+app.pick_folder()
+assert app._folder == str(Path("C:/picked"))
+app._folder = "C:/out"
+
+# the update link
+real_newer, downloader.newer_release = downloader.newer_release, lambda current: "v1.2.3"
+app._check_update()
+assert page(app)["update"] == "v1.2.3"
+downloader.newer_release = real_newer
+
+# an unexpected error in the worker shows up and unlocks the window
+assert app._busy.acquire(blocking=False)
+app._work(lambda arg: 1 / 0, None)
+assert page(app)["status"].startswith("Failed: unexpected error: ZeroDivisionError") and page(app)["busy"] is False
+assert not app._busy.locked() and not app._downloading
 
 yt_dlp.YoutubeDL.download = lambda self, urls: 0  # no network; real __init__ still rewrites opts["outtmpl"] into a dict
-app.run(build_opts("C:/out"), "https://x")
-assert app.q.get()[1] == f"Done. Saved to {Path('C:/out')}"
-app.q.get()
+app._download("https://x")
+assert page(app)["status"] == f"Done. Saved to {Path('C:/out')}" and page(app)["pct"] == 100
 
 seen = []
 yt_dlp.YoutubeDL.process_ie_result = lambda self, info, download: seen.append((info, download))
-app.run(build_opts("C:/out"), {"id": "a", "title": "a", "url": "https://x/a.mp4", "ext": "mp4"})  # grabbed target
+app._download({"id": "a", "title": "a", "url": "https://x/a.mp4", "ext": "mp4"})  # grabbed target
 assert seen == [({"id": "a", "title": "a", "url": "https://x/a.mp4", "ext": "mp4"}, True)]
-app.q.get(), app.q.get()
 
 def fail(self, urls):
     raise yt_dlp.utils.DownloadError("ERROR: [youtube] a: Sign in to confirm your age. Use --cookies-from-browser or "
                                      "--cookies for the authentication.")
 yt_dlp.YoutubeDL.download = fail
-app.run(build_opts("C:/out"), "https://x")
-assert "Export a cookies.txt" in app.q.get()[1]  # yt-dlp's login error speaks CLI: point to the app's Cookies option
-app.q.get()
+app._download("https://x")
+assert "Export a cookies.txt" in page(app)["status"]  # yt-dlp's login error speaks CLI: point to the app's Cookies option
 def disk_full(self, urls):
     raise OSError(28, "No space left on device")
 yt_dlp.YoutubeDL.download = disk_full
-app.run(build_opts("C:/out"), "https://x")
-assert app.q.get()[1].count("Your disk is full") == 1  # two matching substrings, one hint
-app.q.get()
+app._download("https://x")
+assert page(app)["status"].count("Your disk is full") == 1  # two matching substrings, one hint
 
 # Grab: a closed browser window is a cancel, and an empty error message still says something
 def raises(e):
@@ -151,11 +173,11 @@ def raises(e):
         raise e
     return f
 real_grab, downloader.grab = downloader.grab, raises(Exception("Target page, context or browser has been closed"))
-app.run_grab("https://x")
-assert app.q.get()[1] == "Grab cancelled: the browser window was closed." and app.q.get() is None
+app._grab("https://x")
+assert page(app)["status"] == "Grab cancelled: the browser window was closed."
 downloader.grab = raises(RuntimeError())
-app.run_grab("https://x")
-assert app.q.get()[1] == "Grab failed: RuntimeError" and app.q.get() is None
+app._grab("https://x")
+assert page(app)["status"] == "Grab failed: RuntimeError"
 downloader.grab = real_grab
 
 # Cancel: the hook raises once stop is set, and only this download's leftovers are deleted
@@ -166,64 +188,67 @@ keep = [out / "T [x].mp4", out / "Other.mp4", done]  # an earlier finished downl
 for p in [video, Path(f"{audio}.part"), Path(f"{audio}.part-Frag3"), Path(f"{audio}.ytdl"), *keep]:
     p.write_text("x")
 def cancelled(self, urls):
-    app.hook({"status": "downloading", "filename": str(done)})
+    app._hook({"status": "downloading", "filename": str(done)})
     for post_hook in self.params["post_hooks"]:  # yt-dlp calls these once a video is complete
         post_hook(str(done))
-    app.hook({"status": "downloading", "filename": str(video)})  # video format done...
-    app.hook({"status": "downloading", "filename": str(audio)})  # ...audio half way
-    app.stop.set()
+    app._hook({"status": "downloading", "filename": str(video)})  # video format done...
+    app._hook({"status": "downloading", "filename": str(audio)})  # ...audio half way
+    app.cancel()
     try:
-        app.hook({"status": "downloading", "filename": str(audio)})
+        app._hook({"status": "downloading", "filename": str(audio)})
         raise AssertionError("hook must raise once Cancel is pressed")
     except yt_dlp.utils.DownloadCancelled:
         pass
     self.urlopen("https://x/next-fragment")  # raises DownloadCancelled before any request is sent
 yt_dlp.YoutubeDL.download = cancelled
-app.stop.clear()
-app.run(build_opts(str(out)), "https://x")
-assert list(iter(app.q.get, None))[-1] == (0, "Cancelled.")
-assert sorted(out.iterdir()) == sorted(keep)
+app._folder = str(out)
+app._download("https://x")
+assert page(app)["status"] == "Cancelled." and sorted(out.iterdir()) == sorted(keep)
 
-# Grab's cookie file is gone after its download (YoutubeDL rewrites it on close), and Cookies goes back to none
+# Grab's cookie file is gone after its download (YoutubeDL rewrites it on close), and its settings are forgotten
 yt_dlp.YoutubeDL.download = lambda self, urls: 0
+app._folder = "C:/out"
 GRAB_COOKIES.write_text(txt)
-app.cookies.set(str(GRAB_COOKIES))
-app.referer.set("https://grabbed.example/page")
-app.user_agent = "GrabbedBrowser/1"
-app.run(build_opts("C:/out", cookies=str(GRAB_COOKIES)), "https://x")
+app._cookies, app._referer, app._user_agent = str(GRAB_COOKIES), "https://grabbed.example/page", "GrabbedBrowser/1"
+app._download("https://x")
 assert not GRAB_COOKIES.exists()
-for item in iter(app.q.get, None):
-    callable(item) and item()
-assert app.cookies.get() == "none" and app.referer.get() == "" and app.user_agent == ""  # not sent with later downloads
-app.run(build_opts("C:/out", cookies=str(f)), "https://x")  # the user's own cookies.txt stays
-assert f.exists()
-list(iter(app.q.get, None))
+assert (app._cookies, app._referer, app._user_agent) == ("none", "", "")  # not sent with later downloads
+assert page(app)["cookies"] == "none" and page(app)["referer"] == ""
+app._cookies = str(f)
+app._download("https://x")  # the user's own cookies.txt stays
+assert f.exists() and app._cookies == str(f)
+app._cookies = "none"
 
-# Cancel shows only while a download runs; a link without https:// still works
-assert not app.cancel_btn.winfo_manager()
+# a real run through the button: one at a time, https:// added, the page told busy -> downloading -> idle
 urls_seen = []
-yt_dlp.YoutubeDL.download = lambda self, urls: urls_seen.extend(urls)
-app.url.set("example.com/v")
-app.start()
-assert app.cancel_btn.winfo_manager() == "pack" and not app.btn.winfo_manager()  # CANCEL takes DOWNLOAD's place
-while app.btn.cget("state") == "disabled":
-    app.update()
-assert not app.cancel_btn.winfo_manager() and app.btn.winfo_manager() == "pack" and app.status.get().startswith("Done")
-assert app.pct.cget("text") == "100%" and caps("Saving to") in app.where.cget("text")
-assert urls_seen == ["https://example.com/v"]
+def slow(self, urls):
+    urls_seen.extend(urls)
+    time.sleep(0.3)
+yt_dlp.YoutubeDL.download = slow
+app._window.pushed.clear()
+app.download("example.com/v", "  https://page.example  ")
+app.download("example.com/second")  # while busy: ignored
+settle(app)
+assert urls_seen == ["https://example.com/v"] and app._referer == "https://page.example"
+assert {"busy": True, "downloading": True, "pct": 0, "status": "Starting…"} in app._window.pushed
+assert app._window.pushed[-1] == {"busy": False} and page(app)["status"].startswith("Done")
 
-# Closing the window mid-download cancels first, so the download deletes its partial file, then the app exits
+# Closing the window mid-download cancels first, so the download deletes its partial file, then the app closes
+assert app._closing() is True  # idle: close at once
 part = Path(f"{out / 'Long [y].mp4'}.part")
 part.write_text("x")
 def endless(self, urls):
     while True:
-        app.hook({"status": "downloading", "filename": str(part)[:-5]})  # raises once close() cancels
+        app._hook({"status": "downloading", "filename": str(part)[:-5]})  # raises once closing cancels
         time.sleep(0.02)
 yt_dlp.YoutubeDL.download = endless
-app.folder.set(str(out))
-app.start()
-app.close()
-assert app.state() == "withdrawn"  # hidden at once, still cleaning up
-app.mainloop()  # returns once close() has destroyed the window
-assert not part.exists() and sorted(out.iterdir()) == sorted(keep)
+app._folder = str(out)
+app.download("https://x")
+while not app._downloading:
+    time.sleep(0.01)
+assert app._closing() is False and app._window.hidden  # hidden at once, still cleaning up
+end = time.time() + 10
+while not app._window.destroyed and time.time() < end:
+    time.sleep(0.02)
+assert app._window.destroyed and not part.exists() and sorted(out.iterdir()) == sorted(keep)
 print("OK")

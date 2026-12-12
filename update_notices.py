@@ -8,7 +8,6 @@ import sqlite3
 import ssl
 import subprocess
 import sys
-import tkinter
 import zlib
 from importlib.metadata import version
 from pathlib import Path
@@ -24,12 +23,13 @@ versions = {
     "certifi (Mozilla's CA certificates)": version("certifi"),
     "Playwright for Python (includes the Playwright driver)": playwright,
     "Node.js (inside the Playwright driver)": f"bundled with Playwright {playwright}",
-    "CustomTkinter": version("customtkinter"),
-    "darkdetect": version("darkdetect"),
+    "pywebview": version("pywebview"),
+    "bottle": version("bottle"),
+    "proxy_tools": version("proxy_tools"),
+    "typing_extensions": version("typing_extensions"),
     "greenlet": version("greenlet"),
     "packaging": version("packaging"),
     "Python": platform.python_version(),
-    "Tcl/Tk": str(tkinter.TkVersion),
     "OpenSSL": ssl.OPENSSL_VERSION.split()[1],
     "SQLite": sqlite3.sqlite_version,
     "zlib": zlib.ZLIB_RUNTIME_VERSION,
@@ -49,6 +49,14 @@ if sys.platform == "darwin":  # the file describes the Windows build; the Mac ap
         assert old in text, old
         text = text.replace(old, new)
     versions["FFmpeg (macOS build by Martin Riedl)"] = versions.pop("FFmpeg (essentials build by gyan.dev)")
+    # pywebview runs on WebView2 through .NET on Windows, on WebKit through PyObjC on macOS
+    text = re.sub(r"^\| [^|]*\(Windows\) \|.*\n", "", text, flags=re.M)
+    text = text.replace("| PyInstaller bootloader |",
+                        f"| PyObjC (macOS) | {version('pyobjc-core')} | MIT | https://github.com/ronaldoussoren/pyobjc |\n| PyInstaller bootloader |")
+else:
+    versions |= {"Microsoft WebView2 SDK (Windows)": f"bundled with pywebview {version('pywebview')}",
+                 "pythonnet (Windows)": version("pythonnet"), "clr_loader (Windows)": version("clr_loader"),
+                 "cffi (Windows)": version("cffi"), "pycparser (Windows)": version("pycparser")}
 for name, ver in versions.items():
     text, n = re.subn(rf"^(\| {re.escape(name)} \| )[^|]*( \|)", rf"\g<1>{ver}\g<2>", text, flags=re.M)
     assert n == 1, f"no row for {name} in {path.name}"

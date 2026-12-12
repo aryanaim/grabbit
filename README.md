@@ -6,7 +6,7 @@ A small app for Windows and macOS for saving videos from the web. It is built on
 
 Get it from the [Releases](../../releases) page. There is nothing else to install; FFmpeg is included. If you'd rather not trust a prebuilt app, [build it yourself](#build-from-source).
 
-- **Windows:** download `Grabbit.exe` and run it. It is not code-signed, so Windows SmartScreen shows "Windows protected your PC" the first time. Click **More info**, then **Run anyway**.
+- **Windows:** download `Grabbit.exe` and run it. It is not code-signed, so Windows SmartScreen shows "Windows protected your PC" the first time. Click **More info**, then **Run anyway**. The window uses Microsoft's WebView2, which Windows 10 and 11 include; if Grabbit opens blank, install the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 - **macOS** (Apple Silicon, M1 or newer): download `Grabbit.dmg`, open it and drag Grabbit into Applications. It is not signed by Apple, so the first time you open it macOS says it can't verify the app. Click **Done**, then open **System Settings → Privacy & Security**, scroll down to the message about Grabbit and click **Open Anyway**.
 
 ## How to use it
@@ -68,7 +68,7 @@ build.bat
 
 On an Apple Silicon Mac, set up the same way (`python3 -m venv .venv`, `source .venv/bin/activate`, `pip install -r requirements.txt`) with a static FFmpeg build on your `PATH`, such as the one from [ffmpeg.martin-riedl.de](https://ffmpeg.martin-riedl.de), then run `sh build.sh`. It builds `dist/Grabbit.dmg`.
 
-With conda on Windows, activate the environment before running `build.bat`. PyInstaller needs the environment's `Library\bin` on `PATH` to find the Tcl/Tk DLLs; without it the exe builds but won't start.
+The window is a web page, `ui/index.html`, shown by [pywebview](https://pywebview.flowrl.com) in the system's web view: WebView2 on Windows, WebKit on macOS. The Python side is `App` in `downloader.py`.
 
 To check a build without clicking through the UI, set `GRABBIT_SMOKE` to `page_url|output_folder` and run it (on macOS, run `Grabbit.app/Contents/MacOS/Grabbit`). It grabs the first stream from the page, downloads it and exits with code 0. On failure it exits with 1 and writes `smoke_error.txt` to the output folder.
 
