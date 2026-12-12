@@ -21,6 +21,7 @@ versions = {
     "FFmpeg (essentials build by gyan.dev)": ffmpeg,
     "yt-dlp": version("yt-dlp"),
     "yt-dlp-ejs (YouTube challenge solver)": version("yt-dlp-ejs"),
+    "certifi (Mozilla's CA certificates)": version("certifi"),
     "Playwright for Python (includes the Playwright driver)": playwright,
     "Node.js (inside the Playwright driver)": f"bundled with Playwright {playwright}",
     "CustomTkinter": version("customtkinter"),

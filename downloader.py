@@ -11,7 +11,6 @@ import sys
 import tempfile
 import threading
 import tkinter
-import urllib.request
 import webbrowser
 from pathlib import Path
 from tkinter import filedialog
@@ -97,9 +96,9 @@ def version_key(tag):
 def newer_release(current):
     """The latest release's tag if it's newer than current, else None (also when GitHub can't be reached)."""
     api = "https://api.github.com/repos/aryanaim/grabbit/releases/latest"
-    try:
-        with urllib.request.urlopen(urllib.request.Request(api, headers={"User-Agent": "Grabbit"}), timeout=10) as r:
-            tag = json.load(r)["tag_name"]
+    try:  # through yt-dlp: its HTTPS setup uses the bundled certifi, which a frozen macOS app needs
+        with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "socket_timeout": 10}) as ydl:
+            tag = json.loads(ydl.urlopen(api).read())["tag_name"]
         return tag if version_key(tag) > version_key(current) else None
     except Exception:  # offline, rate-limited, no releases: just don't offer an update
         return None
