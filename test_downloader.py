@@ -71,6 +71,15 @@ assert o["http_headers"] == {"Referer": "https://site.example/page"}
 o = build_opts("C:/out", cookies="C:/x/cookies.txt")
 assert o["cookiefile"] == "C:/x/cookies.txt"
 
+# Quality: the largest height at or below the choice, else the smallest above it; "best" leaves yt-dlp's own pick
+fmts = [{"format_id": str(h), "url": f"https://x/{h}.mp4", "ext": "mp4", "height": h, "vcodec": "avc1", "acodec": "mp4a"}
+        for h in (360, 720, 1080)]
+def picked(quality):
+    with yt_dlp.YoutubeDL(build_opts("C:/out", quality=quality) | {"quiet": True}) as ydl:
+        return ydl.process_ie_result({"id": "q", "title": "q", "formats": fmts}, download=False)["format_id"]
+assert [picked(q) for q in ("best", "1080", "720", "480", "240")] == ["1080", "1080", "720", "360", "360"]
+assert "format_sort" not in build_opts("C:/out")
+
 # The window: a stand-in records what Python sends the page (ui.update), so this runs without a display
 class FakeWindow:
     def __init__(self):
@@ -226,10 +235,10 @@ def slow(self, urls):
     time.sleep(0.3)
 yt_dlp.YoutubeDL.download = slow
 app._window.pushed.clear()
-app.download("example.com/v", "  https://page.example  ")
-app.download("example.com/second")  # while busy: ignored
+app.download("example.com/v", "  https://page.example  ", "720")
+app.download("example.com/second", "", "360")  # while busy: ignored
 settle(app)
-assert urls_seen == ["https://example.com/v"] and app._referer == "https://page.example"
+assert urls_seen == ["https://example.com/v"] and app._referer == "https://page.example" and app._quality == "720"
 assert {"busy": True, "downloading": True, "pct": 0, "status": "Starting…"} in app._window.pushed
 assert app._window.pushed[-1] == {"busy": False} and page(app)["status"].startswith("Done")
 

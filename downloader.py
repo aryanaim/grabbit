@@ -46,7 +46,7 @@ RELEASES = "https://github.com/aryanaim/grabbit/releases/latest"
 GRAB_COOKIES = Path(tempfile.gettempdir()) / "grabbit_cookies.txt"  # the grabbed site's login cookies: deleted after use
 
 
-def build_opts(folder, cookies="none", referer="", hook=None, user_agent=""):
+def build_opts(folder, cookies="none", referer="", hook=None, user_agent="", quality="best"):
     opts = {
         "outtmpl": str(Path(folder) / "%(title).150B [%(grab_id,id)s].%(ext)s"),  # cap title: Windows path limit
         "format": "bv*+ba/b",
@@ -57,6 +57,8 @@ def build_opts(folder, cookies="none", referer="", hook=None, user_agent=""):
         "progress_hooks": [hook] if hook else [],
         "match_filter": reject_live,
     }
+    if quality != "best":  # a height from Show options > Quality: the largest at or below it, else the smallest above it
+        opts["format_sort"] = [f"res:{int(quality)}"]
     if getattr(sys, "frozen", False):  # PyInstaller exe: recipients have no ffmpeg on PATH
         opts["ffmpeg_location"] = str(Path(sys._MEIPASS) / ("ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"))
     if node := bundled_node():
@@ -186,6 +188,7 @@ class App:
         self._cookies = "none"  # or the path of an exported cookies.txt
         self._referer = ""
         self._user_agent = ""  # set by Grab from browser
+        self._quality = "best"  # or a height such as "720", from Show options > Quality
         self._busy = threading.Lock()  # held by the worker thread while a grab or download runs
         self._downloading = False
         self._stop = threading.Event()  # Cancel: the progress hook and urlopen raise once set
@@ -201,19 +204,20 @@ class App:
             threading.Thread(target=self._check_update, daemon=True).start()
         return {"folder": self._folder}
 
-    def download(self, url, referer=""):
+    def download(self, url, referer="", quality="best"):
         if not url.strip():
             return self._ui(status="Paste a URL first.")
         if self._busy.acquire(blocking=False):  # one at a time: Enter and the button can race
-            self._referer = referer.strip()
+            self._referer, self._quality = referer.strip(), quality
             threading.Thread(target=self._work, args=(self._download, with_scheme(url.strip())), daemon=True).start()
 
-    def grab(self, url):
+    def grab(self, url, quality="best"):
         if not url.strip():
             return self._ui(status="Paste the video page URL first.")
         if not find_browser():
             return self._ui(status="Grab from browser needs Brave or Google Chrome installed.")
         if self._busy.acquire(blocking=False):
+            self._quality = quality
             self._ui(busy=True, status="A browser window is opening. Play the video there; it closes by itself once the stream is found.")
             threading.Thread(target=self._work, args=(self._grab, with_scheme(url.strip())), daemon=True).start()
 
@@ -308,7 +312,7 @@ class App:
             self._ui(pct=100, status="Merging with ffmpeg…")
 
     def _download(self, target):  # worker thread; target: a URL, or a yt-dlp info dict from Grab from browser
-        opts = build_opts(self._folder, self._cookies, self._referer, self._hook, self._user_agent)
+        opts = build_opts(self._folder, self._cookies, self._referer, self._hook, self._user_agent, self._quality)
         folder = Path(opts["outtmpl"]).parent  # read first: YoutubeDL rewrites opts["outtmpl"] into a dict
         # a finished video's file must never be deleted by a later Cancel (playlists, channels)
         opts["post_hooks"] = [lambda _: self._partials.clear()]
@@ -383,7 +387,7 @@ def check_window():
 def main():
     app = App()
     app._window = webview.create_window(f"Grabbit {VERSION}".strip(), str(UI / "index.html"), js_api=app,
-                                        width=600, height=480, min_size=(480, 400))
+                                        width=600, height=500, min_size=(480, 400))
     app._window.events.closing += app._closing
     webview.start()
     GRAB_COOKIES.unlink(missing_ok=True)  # closed mid-download
