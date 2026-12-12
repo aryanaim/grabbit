@@ -492,7 +492,7 @@ if __name__ == "__main__":
                 # without ffmpeg yt-dlp only warns here, but real merged downloads (YouTube) would fail
                 assert FFmpegPostProcessor(ydl).available, "bundled ffmpeg not found"
                 ydl.process_ie_result(info, download=True)
-                ydl.urlopen("https://api.github.com/zen").read()  # HTTPS works: the bundle can verify certificates
+                ydl.urlopen("https://pypi.org/simple/yt-dlp/").read()  # HTTPS works: the bundle can verify certificates
         except BaseException:  # a --windowed exe has no console: leave the traceback next to the output
             import traceback
             Path(folder, "smoke_error.txt").write_text(traceback.format_exc())

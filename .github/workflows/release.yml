@@ -129,6 +129,9 @@ jobs:
           for _ in $(seq 120); do curl -fsS -m 2 -o /dev/null http://127.0.0.1:8765/index.html && break; sleep 1; done
           curl -fsS -m 2 -o /dev/null http://127.0.0.1:8765/index.html
           hdiutil attach dist/Grabbit.dmg -nobrowse -mountpoint "$dir/dmg"
+          echo "DIAG python:"; SSL_CERT_FILE=/nonexistent SSL_CERT_DIR=/nonexistent python -c "import ssl, urllib.request; print(ssl.OPENSSL_VERSION, ssl.get_default_verify_paths()); urllib.request.urlopen('https://pypi.org/simple/').close(); print('urllib https OK')" || echo "urllib https FAILED"
+          python -c "import certifi; print('certifi', certifi.where())" || echo "no certifi"; pip list 2> /dev/null | grep -iE "certifi|requests|curl|urllib3" || true
+          echo "DIAG bundle pem/crt:"; find "$dir/dmg/Grabbit.app" \( -name "*.pem" -o -name "*.crt" \) | head; ls "$dir/dmg/Grabbit.app/Contents/Frameworks" | grep -iE "ssl|crypto|cert" | head
           # no CA certificates at OpenSSL's default paths, like on a Mac without this runner's Python: the app must bring its own
           SSL_CERT_FILE=/nonexistent SSL_CERT_DIR=/nonexistent \
             GRABBIT_SMOKE="http://127.0.0.1:8765/index.html|$dir/out" "$dir/dmg/Grabbit.app/Contents/MacOS/Grabbit" &
