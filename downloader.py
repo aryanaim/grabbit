@@ -81,6 +81,8 @@ def build_opts(folder, cookies="none", referer="", hook=None, user_agent=""):
 def reject_live(info, *, incomplete):
     # yt-dlp records live streams with an ffmpeg that never reports progress, so Cancel couldn't stop it
     if info.get("is_live"):
+        if info.get("playlist_index"):  # one live entry in a playlist: skip it, keep the rest
+            return "Skipping a live stream"
         raise yt_dlp.utils.DownloadError("This is a live stream. Grabbit can only download videos that have finished airing.")
 
 
@@ -299,7 +301,7 @@ class App(ctk.CTk):
         # CTkEntry has no right-click menu, and Ctrl+V doesn't work in Tk on some non-Latin keyboard layouts
         menu = tkinter.Menu(entry, tearoff=0)
         menu.add_command(label="Paste", command=lambda: self.paste_into(entry))
-        for button in ("<Button-2>", "<Control-Button-1>") if sys.platform == "darwin" else ("<Button-3>",):
+        for button in ("<Button-2>", "<Button-3>", "<Control-Button-1>") if sys.platform == "darwin" else ("<Button-3>",):
             entry.bind(button, lambda e: menu.tk_popup(e.x_root, e.y_root))
 
     def paste_into(self, entry):
@@ -307,8 +309,7 @@ class App(ctk.CTk):
             EntryText(entry).set(self.clipboard_get().strip())
 
     def report_callback_exception(self, exc, val, tb):
-        # a windowed build has no console, so an error in a Tk callback would vanish and could leave the buttons locked
-        self.busy(False)
+        # a windowed build has no console, so an error in a Tk callback would otherwise vanish
         self.status.set(f"Failed: unexpected error: {val!r}")
 
     def show_copy(self, *_):  # Copy is for error text only
@@ -369,14 +370,14 @@ class App(ctk.CTk):
             return
         if self.btn.cget("state") == "disabled":
             return
-        self.busy(True)
+        opts = build_opts(self.folder.get(), self.cookies.get(), self.referer.get(), self.hook, self.user_agent)
+        self.busy(True)  # after build_opts: if that raises, the buttons stay usable
         self.stop.clear()
         self.partials = set()
         self.cancel_btn.configure(state="normal", text="Cancel")
         self.cancel_btn.pack(side="left", padx=(10, 0))
         self.bar.set(0)
         self.status.set("Starting…")
-        opts = build_opts(self.folder.get(), self.cookies.get(), self.referer.get(), self.hook, self.user_agent)
         threading.Thread(target=self.run, args=(opts, info or url), daemon=True).start()
 
     def start_grab(self):
@@ -467,6 +468,7 @@ class App(ctk.CTk):
         self.user_agent = ""
 
     def poll(self):
+        self.after(100, self.poll)  # first: an error in a handed-back callable must not stop the polling
         while not self.q.empty():
             item = self.q.get()
             if item is None:
@@ -477,7 +479,6 @@ class App(ctk.CTk):
                 pct, text = item
                 self.bar.set(pct / 100)
                 self.status.set(text)
-        self.after(100, self.poll)
 
 
 if __name__ == "__main__":

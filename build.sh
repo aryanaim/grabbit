@@ -7,7 +7,9 @@ cd "$(dirname "$0")"
 PYTHON=${PYTHON:-python3}
 FFMPEG=${FFMPEG:-$(command -v ffmpeg || true)}
 [ -n "$FFMPEG" ] || { echo "ffmpeg not found on PATH"; exit 1; }
-"$PYTHON" -m pip install -q -U yt-dlp yt-dlp-ejs
+"$PYTHON" -m pip install -q -U yt-dlp
+# yt-dlp only accepts the yt-dlp-ejs version it pins (YouTube breaks otherwise): install exactly that one
+"$PYTHON" -c "import subprocess, sys; from importlib.metadata import requires; pin = next(r.split(';')[0] for r in requires('yt-dlp') if r.startswith('yt-dlp-ejs')); subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', pin])"
 # the release workflow sets GRABBIT_VERSION (shown in the title bar, used for the update check)
 rm -f grabbit_version.py
 [ -z "$GRABBIT_VERSION" ] || echo "VERSION = \"$GRABBIT_VERSION\"" > grabbit_version.py

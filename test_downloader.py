@@ -36,6 +36,7 @@ try:
 except yt_dlp.utils.DownloadError as e:
     assert "live stream" in str(e) and not list(live.iterdir())
 assert reject_live({"is_live": False}, incomplete=False) is None
+assert reject_live({"is_live": True, "playlist_index": 3}, incomplete=True)  # skipped, the playlist goes on
 assert downloader_version_key("v1.0.10") > downloader_version_key("v1.0.9") > downloader_version_key("1.0.0")
 assert newer_release("v999.0.0") is None  # newest already, or offline: no update offered
 assert with_scheme("example.com/v") == "https://example.com/v" and with_scheme("HTTP://x/v") == "HTTP://x/v"
@@ -102,7 +103,13 @@ assert app.url.get() == "https://pasted.example/v"
 app.url.set("")
 app.after(0, lambda: 1 / 0)  # an error in a Tk callback must show up, not vanish (no console in the windowed build)
 app.update()
-assert app.status.get().startswith("Failed: unexpected error: ZeroDivisionError")  # Copy only shows for errors
+assert app.status.get().startswith("Failed: unexpected error: ZeroDivisionError")
+app.q.put(lambda: 1 / 0)  # a failing handed-back callable must not stop the queue polling
+app.q.put((50, "still polling"))
+end = time.time() + 1
+while time.time() < end:
+    app.update()
+assert app.status.get() == "still polling"  # Copy only shows for errors
 app.status.set("Failed: ERROR: HTTP Error 403\nhint")
 assert app.copy_btn.winfo_manager() == "grid"
 app.copy_btn.invoke()

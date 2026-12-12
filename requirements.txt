@@ -1,5 +1,5 @@
 yt-dlp
-yt-dlp-ejs  # YouTube's JS challenge solver; update together with yt-dlp
+yt-dlp-ejs  # YouTube's JS challenge solver: must be the version yt-dlp pins, which the build scripts install
 certifi  # CA certificates: a frozen macOS app can't use the system's
 customtkinter>=6.0
 playwright>=1.66
