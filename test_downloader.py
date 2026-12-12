@@ -75,6 +75,7 @@ app.update()
 assert app.url.get() == ""  # placeholder text must never read as a URL
 assert VERSION == "" and app.title() == "Grabbit"  # source checkout: no version in the title, no update check
 assert not app.update_btn.winfo_manager()
+assert app.family in ("Indivisible Variable", "Indivisible", "Helvetica Neue", "Arial")  # the site's font stack, first one installed
 app.show_update("v1.2.3")
 assert app.update_btn.winfo_manager() == "grid" and app.update_btn.cget("text") == "Update available: v1.2.3"
 assert not app.opts.grid_info()  # options start folded away

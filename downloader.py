@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import tkinter
+import tkinter.font
 import webbrowser
 from pathlib import Path
 from tkinter import filedialog
@@ -34,7 +35,9 @@ TEXT, MUTED, FAINT = ("#0A0A0A", "#FAFAFA"), ("#737373", "#A3A3A3"), ("#A3A3A3",
 PRIMARY, PRIMARY_HOVER, ON_PRIMARY = TEXT, ("#262626", "#D4D4D4"), BG  # the main button is the text color, inverted
 HOVER = ("#EBEBEB", "#222222")  # visible on both BG and PANEL
 RADIUS = 6
-FONT = "Segoe UI" if sys.platform == "win32" else None  # None: CustomTkinter's macOS system font
+# pacomepertant.com's font stack. Indivisible is commercial, so it isn't bundled: used only where it's installed;
+# otherwise Helvetica Neue (every Mac) or Arial (every Windows PC)
+FONT_STACK = ("Indivisible Variable", "Indivisible", "Helvetica Neue", "Arial")
 
 COOKIE_FILE = "cookies.txt…"
 HINTS = {  # any of these substrings in an error -> what the user should do
@@ -107,6 +110,12 @@ def newer_release(current):
         return tag if version_key(tag) > version_key(current) else None
     except Exception:  # offline, rate-limited, no releases: just don't offer an update
         return None
+
+
+def pick_font(root):
+    """The first family of FONT_STACK installed here, like a browser walks a CSS font-family list."""
+    installed = set(tkinter.font.families(root))
+    return next((f for f in FONT_STACK if f in installed), None)  # None: CustomTkinter's default
 
 
 def bundled_node():
@@ -205,6 +214,7 @@ class App(ctk.CTk):
     def __init__(self):
         ctk.set_appearance_mode("system")  # light/dark follows Windows
         super().__init__(fg_color=BG)
+        self.family = pick_font(self)
         self.title(f"Grabbit {VERSION}".strip())
         self.resizable(True, False)
         self.folder = ctk.StringVar(value=str(Path.home() / "Downloads"))
@@ -216,7 +226,7 @@ class App(ctk.CTk):
         self.partials = set()  # files the current download is writing
 
         def font(size=13, weight="normal"):
-            return ctk.CTkFont(FONT, size, weight)
+            return ctk.CTkFont(self.family, size, weight)
 
         field = {"corner_radius": RADIUS, "fg_color": BG, "border_color": OUTLINE, "border_width": 1, "text_color": TEXT,
                  "placeholder_text_color": FAINT}
@@ -227,7 +237,7 @@ class App(ctk.CTk):
         body.columnconfigure(0, weight=1)
         ctk.CTkLabel(body, text="Grabbit", font=font(22, "bold"), text_color=TEXT).grid(row=0, sticky="w")
         self.update_btn = ctk.CTkButton(body, text="", height=28, corner_radius=RADIUS, fg_color="transparent", hover_color=HOVER,
-                                        text_color=TEXT, font=ctk.CTkFont(FONT, 12, underline=True),
+                                        text_color=TEXT, font=ctk.CTkFont(self.family, 12, underline=True),
                                         command=lambda: webbrowser.open(RELEASES))
         self.update_btn.grid(row=0, sticky="e")
         self.update_btn.grid_remove()  # shown by show_update
