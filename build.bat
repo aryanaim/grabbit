@@ -14,6 +14,6 @@ rem the release workflow sets GRABBIT_VERSION (shown in the title bar, used for 
 if exist grabbit_version.py del grabbit_version.py
 if defined GRABBIT_VERSION echo VERSION = "%GRABBIT_VERSION%"> grabbit_version.py
 %PYTHON% -m PyInstaller --noconfirm --onefile --windowed --name Grabbit ^
-  --add-binary "%FFMPEG%;." --collect-data playwright --collect-data customtkinter downloader.py || exit /b 1
+  --add-binary "%FFMPEG%;." --add-data "fonts;fonts" --collect-data playwright --collect-data customtkinter downloader.py || exit /b 1
 %PYTHON% update_notices.py "%FFMPEG%" || exit /b 1
 echo Built dist\Grabbit.exe

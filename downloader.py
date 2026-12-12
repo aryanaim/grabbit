@@ -35,9 +35,10 @@ TEXT, MUTED, FAINT = ("#0A0A0A", "#FAFAFA"), ("#737373", "#A3A3A3"), ("#A3A3A3",
 PRIMARY, PRIMARY_HOVER, ON_PRIMARY = TEXT, ("#262626", "#D4D4D4"), BG  # the main button is the text color, inverted
 HOVER = ("#EBEBEB", "#222222")  # visible on both BG and PANEL
 RADIUS = 6
-# pacomepertant.com's font stack. Indivisible is commercial, so it isn't bundled: used only where it's installed;
-# otherwise Helvetica Neue (every Mac) or Arial (every Windows PC)
-FONT_STACK = ("Indivisible Variable", "Indivisible", "Helvetica Neue", "Arial")
+# Helvetica Neue everywhere: every Mac has it; it's commercial, so Windows gets the bundled TeX Gyre Heros,
+# a free Helvetica clone (fonts/, GUST Font License). Arial only if loading that fails.
+FONT_STACK = ("Helvetica Neue", "TeX Gyre Heros", "TeXGyreHeros", "Arial")  # Windows lists it as TeXGyreHeros
+FONTS = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "fonts"
 
 COOKIE_FILE = "cookies.txt…"
 HINTS = {  # any of these substrings in an error -> what the user should do
@@ -110,6 +111,12 @@ def newer_release(current):
         return tag if version_key(tag) > version_key(current) else None
     except Exception:  # offline, rate-limited, no releases: just don't offer an update
         return None
+
+
+def load_bundled_fonts():
+    if sys.platform == "win32":  # private to this process: nothing gets installed; enumerable so pick_font sees them
+        for font in FONTS.glob("*.otf"):
+            ctk.FontManager.windows_load_font(str(font), private=True, enumerable=True)
 
 
 def pick_font(root):
@@ -212,6 +219,7 @@ class EntryText:
 
 class App(ctk.CTk):
     def __init__(self):
+        load_bundled_fonts()
         ctk.set_appearance_mode("system")  # light/dark follows Windows
         super().__init__(fg_color=BG)
         self.family = pick_font(self)
@@ -507,7 +515,9 @@ if __name__ == "__main__":
     if smoke := os.environ.get("GRABBIT_SMOKE"):  # build check for the exe: "page_url|folder", grab + download, exit code
         page_url, folder = smoke.split("|")
         try:
-            App().destroy()  # the window builds (Tcl/Tk and CustomTkinter files made it into the bundle)
+            app = App()  # the window builds (Tcl/Tk and CustomTkinter files made it into the bundle)
+            assert app.family != "Arial", "Helvetica Neue / the bundled TeX Gyre Heros wasn't found"
+            app.destroy()
             assert VERSION == os.environ.get("GRABBIT_VERSION", VERSION), "release version missing from the build"
             info, referer, ua, _ = grab(page_url)
             with yt_dlp.YoutubeDL(build_opts(folder, referer=referer, user_agent=ua)) as ydl:
