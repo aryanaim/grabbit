@@ -46,6 +46,8 @@ def build_opts(folder, cookies="none", referer="", hook=None, user_agent=""):
     }
     if getattr(sys, "frozen", False):  # PyInstaller exe: recipients have no ffmpeg on PATH
         opts["ffmpeg_location"] = str(Path(sys._MEIPASS) / ("ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"))
+    if node := bundled_node():
+        opts["js_runtimes"] = {"node": {"path": node}}  # YouTube's JS challenges (yt-dlp-ejs); yt-dlp only looks for deno
     if cookies != "none":
         opts["cookiefile"] = cookies  # exported cookies.txt: age-gated / members-only videos
     headers = {}
@@ -56,6 +58,13 @@ def build_opts(folder, cookies="none", referer="", hook=None, user_agent=""):
     if headers:
         opts["http_headers"] = headers
     return opts
+
+
+def bundled_node():
+    """The Node.js inside Playwright's driver, which ships with the app anyway."""
+    import playwright
+    exe = Path(playwright.__file__).parent / "driver" / ("node.exe" if sys.platform == "win32" else "node")
+    return str(exe) if exe.is_file() else None
 
 
 def is_manifest(url):

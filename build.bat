@@ -7,7 +7,7 @@ cd /d "%~dp0"
 if not defined PYTHON set PYTHON=python
 for /f "delims=" %%i in ('where ffmpeg 2^>nul') do if not defined FFMPEG set "FFMPEG=%%i"
 if not defined FFMPEG (echo ffmpeg not found on PATH & exit /b 1)
-%PYTHON% -m pip install -q -U yt-dlp || exit /b 1
+%PYTHON% -m pip install -q -U yt-dlp yt-dlp-ejs || exit /b 1
 %PYTHON% -m PyInstaller --noconfirm --onefile --windowed --name Grabbit ^
   --add-binary "%FFMPEG%;." --collect-data playwright --collect-data customtkinter downloader.py || exit /b 1
 %PYTHON% update_notices.py "%FFMPEG%" || exit /b 1

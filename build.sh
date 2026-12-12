@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 PYTHON=${PYTHON:-python3}
 FFMPEG=${FFMPEG:-$(command -v ffmpeg || true)}
 [ -n "$FFMPEG" ] || { echo "ffmpeg not found on PATH"; exit 1; }
-"$PYTHON" -m pip install -q -U yt-dlp
+"$PYTHON" -m pip install -q -U yt-dlp yt-dlp-ejs
 "$PYTHON" -m PyInstaller --noconfirm --windowed --name Grabbit \
   --add-binary "$FFMPEG:." --collect-data playwright --collect-data customtkinter downloader.py
 "$PYTHON" update_notices.py "$FFMPEG" dist/THIRD_PARTY_NOTICES-macOS.md

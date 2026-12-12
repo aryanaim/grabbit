@@ -35,6 +35,8 @@ assert build_opts("C:/out")["ffmpeg_location"] == str(Path("C:/bundle", "ffmpeg.
 del sys.frozen, sys._MEIPASS
 assert find_browser() is None or Path(find_browser()).is_file()
 
+assert Path(build_opts("C:/out")["js_runtimes"]["node"]["path"]).is_file()  # YouTube needs a JS runtime
+
 o = build_opts("C:/out")
 assert o["outtmpl"].startswith(str(Path("C:/out")))
 assert "cookiefile" not in o and "http_headers" not in o
