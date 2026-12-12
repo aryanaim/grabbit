@@ -25,7 +25,7 @@ The release build, `Grabbit.exe`, also bundles the software below. Each part sta
 | libffi | bundled with Python | MIT | https://github.com/libffi/libffi |
 | bzip2 | bundled with Python | bzip2 License (BSD-style) | https://sourceware.org/bzip2 |
 | XZ Utils (liblzma) | bundled with Python | 0BSD | https://tukaani.org/xz |
-| TeX Gyre Heros (typeface, in `fonts/`) | 2.004 | GUST Font License (LPPL 1.3c), see `fonts/GUST-FONT-LICENSE.txt` | https://www.gust.org.pl/projects/e-foundry/tex-gyre/heros |
+| Kantumruy Pro (typeface, Light and Regular, in `fonts/`) | 1.002 | OFL-1.1, see `fonts/OFL.txt` | https://github.com/googlefonts/kantumruy |
 | PyInstaller bootloader | 6.22.3 | GPL-2.0 with the bootloader exception (the built exe may use any license) | https://pyinstaller.org |
 
 ## FFmpeg

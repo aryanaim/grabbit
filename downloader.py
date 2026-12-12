@@ -28,16 +28,13 @@ try:
 except ImportError:
     VERSION = ""  # source checkout or local build: no version, no update check
 
-# (light, dark) pairs; CustomTkinter picks one from the system theme
-# black and white only: every color is a neutral gray (R = G = B)
-BG, PANEL, BORDER, OUTLINE = ("#FFFFFF", "#0A0A0A"), ("#F5F5F5", "#171717"), ("#E5E5E5", "#262626"), ("#D4D4D4", "#404040")
-TEXT, MUTED, FAINT = ("#0A0A0A", "#FAFAFA"), ("#737373", "#A3A3A3"), ("#A3A3A3", "#525252")
-PRIMARY, PRIMARY_HOVER, ON_PRIMARY = TEXT, ("#262626", "#D4D4D4"), BG  # the main button is the text color, inverted
-HOVER = ("#EBEBEB", "#222222")  # visible on both BG and PANEL
-RADIUS = 6
-# Helvetica Neue everywhere: every Mac has it; it's commercial, so Windows gets the bundled TeX Gyre Heros,
-# a free Helvetica clone (fonts/, GUST Font License). Arial only if loading that fails.
-FONT_STACK = ("Helvetica Neue", "TeX Gyre Heros", "TeXGyreHeros", "Arial")  # Windows lists it as TeXGyreHeros
+# silosilosilo.com's design: white, neutral grays, square corners, thin uppercase titles, tiny letter-spaced captions,
+# and a gray action bar along the bottom. (light, dark) pairs: dark mode is the same design, inverted.
+BG, FIELD, LINE = ("#FFFFFF", "#0A0A0A"), ("#F5F5F5", "#141414"), ("#E0E0E0", "#2A2A2A")
+TEXT, GRAY, CAPTION, FAINT = ("#000000", "#FFFFFF"), ("#666666", "#A3A3A3"), ("#707070", "#8C8C8C"), ("#A3A3A3", "#525252")
+BAR, BAR_HOVER, ON_BAR, ON_BAR_FAINT = ("#616161", "#1F1F1F"), ("#5B5B5B", "#2A2A2A"), "#FFFFFF", ("#BDBDBD", "#6B6B6B")
+HOVER = ("#F0F0F0", "#1A1A1A")
+FONT_STACK = ("Kantumruy Pro", "Arial")  # the site's: Kantumruy Pro (bundled in fonts/, OFL), then Arial
 FONTS = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "fonts"
 
 COOKIE_FILE = "cookies.txt…"
@@ -113,16 +110,32 @@ def newer_release(current):
         return None
 
 
-def load_bundled_fonts():
-    if sys.platform == "win32":  # private to this process: nothing gets installed; enumerable so pick_font sees them
-        for font in FONTS.glob("*.otf"):
-            ctk.FontManager.windows_load_font(str(font), private=True, enumerable=True)
+def caps(text):
+    """The site's tiny uppercase captions are letter-spaced ~0.12em. Tk has no letter-spacing: hair spaces do it."""
+    return "\u200a".join(text.upper())
 
 
-def pick_font(root):
-    """The first family of FONT_STACK installed here, like a browser walks a CSS font-family list."""
-    installed = set(tkinter.font.families(root))
-    return next((f for f in FONT_STACK if f in installed), None)  # None: CustomTkinter's default
+def load_bundled_fonts():  # registered for this process only: nothing gets installed
+    for font in FONTS.glob("*.ttf"):
+        if sys.platform == "win32":
+            ctk.FontManager.windows_load_font(str(font), private=True, enumerable=True)  # enumerable: Tk lists it
+        elif sys.platform == "darwin":
+            register_mac_font(font)
+
+
+def register_mac_font(path):
+    """CustomTkinter can't load fonts on macOS, so register the file with CoreText."""
+    import ctypes
+    cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+    ct = ctypes.CDLL("/System/Library/Frameworks/CoreText.framework/CoreText")
+    cf.CFURLCreateFromFileSystemRepresentation.restype = ctypes.c_void_p
+    cf.CFURLCreateFromFileSystemRepresentation.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_bool]
+    cf.CFRelease.argtypes = [ctypes.c_void_p]
+    ct.CTFontManagerRegisterFontsForURL.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]
+    raw = os.fsencode(path)
+    url = cf.CFURLCreateFromFileSystemRepresentation(None, raw, len(raw), False)
+    ct.CTFontManagerRegisterFontsForURL(url, 1, None)  # 1: kCTFontManagerScopeProcess
+    cf.CFRelease(url)
 
 
 def bundled_node():
@@ -222,7 +235,10 @@ class App(ctk.CTk):
         load_bundled_fonts()
         ctk.set_appearance_mode("system")  # light/dark follows Windows
         super().__init__(fg_color=BG)
-        self.family = pick_font(self)
+        installed = set(tkinter.font.families(self))
+        self.family = next((f for f in FONT_STACK if f in installed), None)  # first installed, like a CSS font stack
+        # the site's titles are light (300); Windows lists that weight as its own family, macOS can't select it in Tk
+        self.light = "Kantumruy Pro Light" if "Kantumruy Pro Light" in installed else self.family
         self.title(f"Grabbit {VERSION}".strip())
         self.resizable(True, False)
         self.folder = ctk.StringVar(value=str(Path.home() / "Downloads"))
@@ -233,82 +249,95 @@ class App(ctk.CTk):
         self.stop = threading.Event()  # Cancel: the progress hook raises when set
         self.partials = set()  # files the current download is writing
 
-        def font(size=13, weight="normal"):
-            return ctk.CTkFont(self.family, size, weight)
+        def font(size=13, family=None):
+            return ctk.CTkFont(family or self.family, size)
 
-        field = {"corner_radius": RADIUS, "fg_color": BG, "border_color": OUTLINE, "border_width": 1, "text_color": TEXT,
+        def link(master, text, command):  # the site's secondary actions: tiny letter-spaced uppercase text
+            return ctk.CTkButton(master, text=caps(text), width=0, height=26, corner_radius=0, border_spacing=4,
+                                 fg_color="transparent", hover_color=HOVER, text_color=CAPTION, text_color_disabled=FAINT,
+                                 font=font(11), command=command)
+
+        field = {"corner_radius": 0, "fg_color": BG, "border_color": LINE, "border_width": 1, "text_color": TEXT,
                  "placeholder_text_color": FAINT}
-        ghost = {"fg_color": "transparent", "hover_color": HOVER, "text_color": MUTED, "font": font(12), "corner_radius": RADIUS}
+
+        # bottom first, so the body can't push it out: the site's gray bar with the figure, a caption and the action
+        bottom = ctk.CTkFrame(self, fg_color=BAR, corner_radius=0)
+        bottom.pack(side="bottom", fill="x")
+        self.bar = ctk.CTkProgressBar(bottom, height=3, corner_radius=0, fg_color=BAR, progress_color=TEXT)  # radius>0 leaves a dot at 0%
+        self.bar.set(0)
+        self.bar.pack(fill="x")
+        inner = ctk.CTkFrame(bottom, fg_color="transparent")
+        inner.pack(fill="x", padx=32, pady=(12, 16))
+        inner.columnconfigure(1, weight=1)
+        self.pct = ctk.CTkLabel(inner, text="0%", font=font(36), text_color=ON_BAR)
+        self.pct.grid(row=0, column=0, sticky="w")
+        self.where = ctk.CTkLabel(inner, text="", font=font(11), text_color=ON_BAR)
+        self.where.grid(row=0, column=1)
+        action = ctk.CTkFrame(inner, fg_color="transparent")
+        action.grid(row=0, column=2, sticky="e")
+        big = {"width": 0, "height": 52, "corner_radius": 0, "fg_color": BAR, "hover_color": BAR_HOVER,
+               "text_color": ON_BAR, "text_color_disabled": ON_BAR_FAINT, "font": font(30, self.light)}
+        self.btn = ctk.CTkButton(action, text="DOWNLOAD", command=self.start, **big)
+        self.btn.pack(side="right")
+        self.cancel_btn = ctk.CTkButton(action, text="CANCEL", command=self.cancel, **big)  # replaces it while downloading
 
         body = ctk.CTkFrame(self, fg_color="transparent")
-        body.pack(fill="both", expand=True, padx=32, pady=28)
+        body.pack(fill="both", expand=True, padx=48, pady=(40, 36))
         body.columnconfigure(0, weight=1)
-        ctk.CTkLabel(body, text="Grabbit", font=font(22, "bold"), text_color=TEXT).grid(row=0, sticky="w")
-        self.update_btn = ctk.CTkButton(body, text="", height=28, corner_radius=RADIUS, fg_color="transparent", hover_color=HOVER,
-                                        text_color=TEXT, font=ctk.CTkFont(self.family, 12, underline=True),
-                                        command=lambda: webbrowser.open(RELEASES))
+        ctk.CTkLabel(body, text="GRABBIT", font=font(24, self.light), text_color=GRAY).grid(row=0)
+        self.update_btn = link(body, "", lambda: webbrowser.open(RELEASES))
+        self.update_btn.configure(text_color=TEXT)
         self.update_btn.grid(row=0, sticky="e")
         self.update_btn.grid_remove()  # shown by show_update
-        ctk.CTkLabel(body, text="Paste a link, or grab it from the page in your browser.", font=font(13),
-                     text_color=MUTED).grid(row=1, sticky="w", pady=(2, 18))
+        ctk.CTkLabel(body, text=caps("Paste a link, or grab it from the page in your browser"), font=font(11),
+                     text_color=CAPTION).grid(row=1, pady=(2, 28))
 
-        url_entry = ctk.CTkEntry(body, width=540, height=46, font=font(14), placeholder_text="Paste a video link…", **field)
+        url_entry = ctk.CTkEntry(body, width=560, height=44, font=font(14), placeholder_text="Paste a video link", **field)
         url_entry.grid(row=2, sticky="ew")
         self.url = EntryText(url_entry)
         self.paste_menu(url_entry)
 
-        actions = ctk.CTkFrame(body, fg_color="transparent")
-        actions.grid(row=3, sticky="w", pady=(12, 0))
-        self.btn = ctk.CTkButton(actions, text="Download", height=40, corner_radius=RADIUS, font=font(14, "bold"),
-                                 fg_color=PRIMARY, hover_color=PRIMARY_HOVER, text_color=ON_PRIMARY,
-                                 text_color_disabled=MUTED, command=self.start)
-        self.btn.pack(side="left")
-        self.grab_btn = ctk.CTkButton(actions, text="Grab from browser", height=40, corner_radius=RADIUS, font=font(14),
-                                      fg_color="transparent", hover_color=HOVER, border_width=1, border_color=OUTLINE,
-                                      text_color=TEXT, text_color_disabled=FAINT, command=self.start_grab)
-        self.grab_btn.pack(side="left", padx=(10, 0))
-        self.cancel_btn = ctk.CTkButton(actions, text="Cancel", width=90, height=40, corner_radius=RADIUS, font=font(14),
-                                        fg_color="transparent", hover_color=HOVER, text_color=MUTED, text_color_disabled=FAINT,
-                                        command=self.cancel)  # packed only while a download runs
+        links = ctk.CTkFrame(body, fg_color="transparent")
+        links.grid(row=3, pady=(14, 0))
+        self.grab_btn = link(links, "Grab from browser", self.start_grab)
+        self.grab_btn.pack(side="left")
+        self.opts_btn = link(links, "Show options", self.toggle_options)
+        self.opts_btn.pack(side="left", padx=(28, 0))
 
-        self.bar = ctk.CTkProgressBar(body, height=3, corner_radius=0, fg_color=BORDER, progress_color=TEXT)  # radius>0 leaves a dot at 0%
-        self.bar.set(0)
-        self.bar.grid(row=4, sticky="ew", pady=(26, 10))
         status_row = ctk.CTkFrame(body, fg_color="transparent")
-        status_row.grid(row=5, sticky="ew")
+        status_row.grid(row=4, sticky="ew", pady=(28, 0))
         status_row.columnconfigure(0, weight=1)
-        self.status_label = ctk.CTkLabel(status_row, textvariable=self.status, font=font(12), text_color=MUTED, anchor="w",
-                                         justify="left", wraplength=470)
+        self.status_label = ctk.CTkLabel(status_row, textvariable=self.status, font=font(13), text_color=GRAY, anchor="w",
+                                         justify="left", wraplength=480)
         self.status_label.grid(row=0, column=0, sticky="ew")
-        self.copy_btn = ctk.CTkButton(status_row, text="Copy", width=52, height=26, command=self.copy_status, **ghost)
-        self.copy_btn.grid(row=0, column=1, sticky="ne", padx=(8, 0))
+        self.copy_btn = link(status_row, "Copy", self.copy_status)
+        self.copy_btn.grid(row=0, column=1, sticky="ne", padx=(12, 0))
         self.status.trace_add("write", self.show_copy)
         self.show_copy()
 
-        # no corner radius: CTkButton insets its text by the radius, which would break the left edge alignment
-        self.opts_btn = ctk.CTkButton(body, text="Show options", width=0, height=28, corner_radius=0, border_spacing=0, anchor="w",
-                                      fg_color="transparent", hover=False, text_color=MUTED, font=font(12), cursor="hand2",
-                                      command=self.toggle_options)
-        self.opts_btn.grid(row=6, sticky="w", pady=(18, 0))
-        self.opts = ctk.CTkFrame(body, fg_color=PANEL, corner_radius=RADIUS + 2)
+        # options: rows with tiny captions, separated by hairlines like the site's lists
+        self.opts = ctk.CTkFrame(body, fg_color="transparent", corner_radius=0)
         self.opts.columnconfigure(1, weight=1)
-        row_pady = [(14, 6), 6, (6, 14)]  # same per row for label and control, so they line up
         for r, label in enumerate(["Save to", "Cookies", "Referer"]):
-            ctk.CTkLabel(self.opts, text=label, font=font(12), text_color=MUTED).grid(row=r, column=0, sticky="w", padx=(16, 12), pady=row_pady[r])
-        ctk.CTkLabel(self.opts, textvariable=self.folder, font=font(12), text_color=TEXT, anchor="w").grid(row=0, column=1, sticky="ew", pady=row_pady[0])
-        ctk.CTkButton(self.opts, text="Change", width=64, height=28, command=self.pick_folder,
-                      **ghost).grid(row=0, column=2, padx=(8, 12), pady=row_pady[0])
+            ctk.CTkFrame(self.opts, height=3, fg_color=LINE, corner_radius=0).grid(row=2 * r, column=0, columnspan=3, sticky="ew")
+            ctk.CTkLabel(self.opts, text=caps(label), font=font(11), text_color=CAPTION, width=96, anchor="w"
+                         ).grid(row=2 * r + 1, column=0, sticky="w", pady=10)
+        ctk.CTkFrame(self.opts, height=3, fg_color=LINE, corner_radius=0).grid(row=6, column=0, columnspan=3, sticky="ew")
+        ctk.CTkLabel(self.opts, textvariable=self.folder, font=font(13), text_color=TEXT, anchor="w").grid(row=1, column=1, sticky="ew")
+        link(self.opts, "Change", self.pick_folder).grid(row=1, column=2, sticky="e")
         ctk.CTkOptionMenu(self.opts, values=["none", COOKIE_FILE], variable=self.cookies, command=self.pick_cookie_file,
-                          width=240, height=32, corner_radius=RADIUS, dynamic_resizing=False, font=font(12), dropdown_font=font(12),
-                          fg_color=BG, button_color=BG, button_hover_color=HOVER, text_color=TEXT,
+                          height=32, corner_radius=0, dynamic_resizing=False, font=font(13), dropdown_font=font(13),
+                          fg_color=FIELD, button_color=FIELD, button_hover_color=HOVER, text_color=TEXT,
                           dropdown_fg_color=BG, dropdown_hover_color=HOVER, dropdown_text_color=TEXT,
-                          ).grid(row=1, column=1, columnspan=2, sticky="ew", padx=(0, 12), pady=row_pady[1])
-        ref_entry = ctk.CTkEntry(self.opts, height=32, font=font(12), placeholder_text="Page the video plays on (optional)", **field)
-        ref_entry.grid(row=2, column=1, columnspan=2, sticky="ew", padx=(0, 12), pady=row_pady[2])
+                          ).grid(row=3, column=1, columnspan=2, sticky="ew")
+        ref_entry = ctk.CTkEntry(self.opts, height=32, font=font(13), placeholder_text="Page the video plays on (optional)", **field)
+        ref_entry.grid(row=5, column=1, columnspan=2, sticky="ew")
         self.referer = EntryText(ref_entry)
         self.paste_menu(ref_entry)
         for entry in (url_entry, ref_entry):  # selected text: gray, not the system's blue (CTkEntry doesn't expose these)
-            entry._entry.configure(selectbackground="#737373", selectforeground="#FFFFFF")
+            entry._entry.configure(selectbackground="#707070", selectforeground="#FFFFFF")
+        self.folder.trace_add("write", self.show_folder)
+        self.show_folder()
 
         self.bind("<Return>", lambda e: self.start())
         self.protocol("WM_DELETE_WINDOW", self.close)
@@ -322,7 +351,7 @@ class App(ctk.CTk):
             self.q.put(lambda: self.show_update(tag))
 
     def show_update(self, tag):
-        self.update_btn.configure(text=f"Update available: {tag}")
+        self.update_btn.configure(text=caps(f"Update available: {tag}"))
         self.update_btn.grid()
 
     def paste_menu(self, entry):
@@ -342,7 +371,7 @@ class App(ctk.CTk):
 
     def show_copy(self, *_):  # errors: Copy, and full-strength text instead of red
         error = self.status.get().startswith(("Failed", "Grab failed"))
-        self.status_label.configure(text_color=TEXT if error else MUTED)
+        self.status_label.configure(text_color=TEXT if error else GRAY)
         if error:
             self.copy_btn.grid()
         else:
@@ -357,9 +386,12 @@ class App(ctk.CTk):
         if shown:
             self.opts.grid_remove()
         else:
-            self.opts.grid(row=7, sticky="ew", pady=(8, 0))
-        self.opts_btn.configure(text="Show options" if shown else "Hide options")
+            self.opts.grid(row=5, sticky="ew", pady=(24, 0))
+        self.opts_btn.configure(text=caps("Show options" if shown else "Hide options"))
         self.wm_geometry("")
+
+    def show_folder(self, *_):  # the bar's middle caption: where downloads go
+        self.where.configure(text=caps(f"Saving to {Path(self.folder.get()).name or self.folder.get()}"))
 
     def pick_folder(self):
         if d := filedialog.askdirectory(initialdir=self.folder.get()):
@@ -374,10 +406,11 @@ class App(ctk.CTk):
             b.configure(state="disabled" if on else "normal")
         if not on:
             self.cancel_btn.pack_forget()
+            self.btn.pack(side="right")
 
     def cancel(self):
         self.stop.set()
-        self.cancel_btn.configure(state="disabled", text="Cancelling…")  # not the status line: queued progress overwrites it
+        self.cancel_btn.configure(state="disabled", text="CANCELLING")  # not the status line: queued progress overwrites it
 
     def close(self, waited=0):
         # mid-download: cancel so the download deletes its partial files, then exit. Gives up after 30 s,
@@ -404,9 +437,11 @@ class App(ctk.CTk):
         self.busy(True)  # after build_opts: if that raises, the buttons stay usable
         self.stop.clear()
         self.partials = set()
-        self.cancel_btn.configure(state="normal", text="Cancel")
-        self.cancel_btn.pack(side="left", padx=(10, 0))
+        self.btn.pack_forget()
+        self.cancel_btn.configure(state="normal", text="CANCEL")
+        self.cancel_btn.pack(side="right")
         self.bar.set(0)
+        self.pct.configure(text="0%")
         self.status.set("Starting…")
         threading.Thread(target=self.run, args=(opts, info or url), daemon=True).start()
 
@@ -508,6 +543,7 @@ class App(ctk.CTk):
             else:
                 pct, text = item
                 self.bar.set(pct / 100)
+                self.pct.configure(text=f"{pct:.0f}%")
                 self.status.set(text)
 
 
@@ -516,7 +552,7 @@ if __name__ == "__main__":
         page_url, folder = smoke.split("|")
         try:
             app = App()  # the window builds (Tcl/Tk and CustomTkinter files made it into the bundle)
-            assert app.family != "Arial", "Helvetica Neue / the bundled TeX Gyre Heros wasn't found"
+            assert app.family != "Arial", "the bundled Kantumruy Pro wasn't loaded"
             app.destroy()
             assert VERSION == os.environ.get("GRABBIT_VERSION", VERSION), "release version missing from the build"
             info, referer, ua, _ = grab(page_url)

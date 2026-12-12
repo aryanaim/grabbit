@@ -7,7 +7,7 @@ import yt_dlp
 
 from downloader import (GRAB_COOKIES, VERSION, App, build_opts, cookies_txt, find_browser, is_stream, newer_release,
                         reject_live, target_info, with_scheme)
-from downloader import version_key as downloader_version_key
+from downloader import caps, version_key as downloader_version_key
 
 assert is_stream("https://cdn.x/hls/master.m3u8?token=1", "fetch")
 assert is_stream("https://cdn.x/v/manifest.mpd", "xhr")
@@ -75,12 +75,12 @@ app.update()
 assert app.url.get() == ""  # placeholder text must never read as a URL
 assert VERSION == "" and app.title() == "Grabbit"  # source checkout: no version in the title, no update check
 assert not app.update_btn.winfo_manager()
-assert app.family in (("TeX Gyre Heros", "TeXGyreHeros") if sys.platform == "win32" else ("Helvetica Neue",))  # Helvetica (clone on Windows) everywhere
+assert app.family == "Kantumruy Pro"  # bundled, loaded on Windows and macOS
 app.show_update("v1.2.3")
-assert app.update_btn.winfo_manager() == "grid" and app.update_btn.cget("text") == "Update available: v1.2.3"
+assert app.update_btn.winfo_manager() == "grid" and app.update_btn.cget("text") == caps("Update available: v1.2.3")
 assert not app.opts.grid_info()  # options start folded away
 app.toggle_options()
-assert app.opts.grid_info() and app.opts_btn.cget("text") == "Hide options"
+assert app.opts.grid_info() and app.opts_btn.cget("text") == caps("Hide options")
 app.toggle_options()
 assert not app.opts.grid_info()
 app.start()  # empty URL: must not start a download
@@ -205,10 +205,11 @@ urls_seen = []
 yt_dlp.YoutubeDL.download = lambda self, urls: urls_seen.extend(urls)
 app.url.set("example.com/v")
 app.start()
-assert app.cancel_btn.winfo_manager() == "pack"
+assert app.cancel_btn.winfo_manager() == "pack" and not app.btn.winfo_manager()  # CANCEL takes DOWNLOAD's place
 while app.btn.cget("state") == "disabled":
     app.update()
-assert not app.cancel_btn.winfo_manager() and app.status.get().startswith("Done")
+assert not app.cancel_btn.winfo_manager() and app.btn.winfo_manager() == "pack" and app.status.get().startswith("Done")
+assert app.pct.cget("text") == "100%" and caps("Saving to") in app.where.cget("text")
 assert urls_seen == ["https://example.com/v"]
 
 # Closing the window mid-download cancels first, so the download deletes its partial file, then the app exits
