@@ -6,7 +6,7 @@ The release build, `Grabbit.exe`, also bundles the software below. Each part sta
 
 | Component | Version | License | Source |
 |---|---|---|---|
-| FFmpeg (essentials build by gyan.dev) | 9.0.1 | GPL-3.0-or-later | https://ffmpeg.org/releases/ffmpeg-9.0.1.tar.xz, build details and included libraries: https://www.gyan.dev/ffmpeg/builds/ |
+| FFmpeg (essentials build by gyan.dev) | 9.1 | GPL-3.0-or-later | https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz, build details and included libraries: https://www.gyan.dev/ffmpeg/builds/ |
 | yt-dlp | 2026.12.06 | Unlicense | https://github.com/yt-dlp/yt-dlp |
 | certifi (Mozilla's CA certificates) | 2026.11.20 | MPL-2.0 | https://github.com/certifi/python-certifi |
 | yt-dlp-ejs (YouTube challenge solver) | 0.9.0 | Unlicense AND MIT AND ISC | https://github.com/yt-dlp/ejs |
@@ -22,12 +22,12 @@ The release build, `Grabbit.exe`, also bundles the software below. Each part sta
 | cffi (Windows) | 2.1.1 | MIT-0 | https://github.com/python-cffi/cffi |
 | pycparser (Windows) | 3.12 | BSD-3-Clause | https://github.com/eliben/pycparser |
 | greenlet | 3.5.6 | MIT AND PSF-2.0 | https://github.com/python-greenlet/greenlet |
-| packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | https://github.com/pypa/packaging |
-| Python | 3.12.16 | PSF-2.0 | https://www.python.org |
-| OpenSSL | 3.5.9 | Apache-2.0 | https://www.openssl.org |
-| SQLite | 3.54.1 | Public domain | https://sqlite.org |
-| zlib | 1.3.2 | zlib License | https://zlib.net |
-| Expat | 2.10.0 | MIT | https://libexpat.github.io |
+| packaging | 26.4 | Apache-2.0 OR BSD-2-Clause | https://github.com/pypa/packaging |
+| Python | 3.12.10 | PSF-2.0 | https://www.python.org |
+| OpenSSL | 3.0.16 | Apache-2.0 | https://www.openssl.org |
+| SQLite | 3.49.1 | Public domain | https://sqlite.org |
+| zlib | 1.3.1 | zlib License | https://zlib.net |
+| Expat | 2.7.1 | MIT | https://libexpat.github.io |
 | libffi | bundled with Python | MIT | https://github.com/libffi/libffi |
 | bzip2 | bundled with Python | bzip2 License (BSD-style) | https://sourceware.org/bzip2 |
 | XZ Utils (liblzma) | bundled with Python | 0BSD | https://tukaani.org/xz |
