@@ -35,10 +35,13 @@ jobs:
           if [ "$latest" != "$current" ] || [ "${{ github.event_name }}" = workflow_dispatch ]; then
             echo build=true >> "$GITHUB_OUTPUT"
           fi
-          # the next patch version: built into the apps (title bar, update check) and used as the release tag
-          last=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
-          IFS=. read -r major minor patch <<< "${last#v}"
-          echo "version=v$major.$minor.$((patch + 1))" >> "$GITHUB_OUTPUT"
+          # the next patch version (v1.0.0 if there is no release yet): built into the apps (title bar, update check) and used as the release tag
+          if last=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName); then
+            IFS=. read -r major minor patch <<< "${last#v}"
+            echo "version=v$major.$minor.$((patch + 1))" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=v1.0.0" >> "$GITHUB_OUTPUT"
+          fi
 
   windows:
     needs: check
