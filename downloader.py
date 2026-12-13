@@ -252,7 +252,7 @@ class App:
             self._save()
 
     def pick_cookies(self):
-        if chosen := self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=("cookies.txt (*.txt)", "All files (*.*)")):
+        if chosen := self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=("Cookies file (*.txt)", "All files (*.*)")):
             self._cookies = chosen[0]
             self._ui(cookies=self._cookies)
 

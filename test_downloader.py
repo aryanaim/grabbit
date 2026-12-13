@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 import yt_dlp
+from webview.util import parse_file_type
 
 from downloader import (GRAB_COOKIES, QUALITIES, VERSION, App, build_opts, cookies_txt, find_browser, is_stream, newer_release,
                         reject_live, target_info, with_scheme)
@@ -99,7 +100,9 @@ class FakeWindow:
         assert script.startswith("ui.update(") and script.endswith(")")
         self.pushed.append(json.loads(script[len("ui.update("):-1]))
 
-    def create_file_dialog(self, *args, **kwargs):
+    def create_file_dialog(self, *args, file_types=(), **kwargs):
+        for f in file_types:
+            parse_file_type(f)  # pywebview's own check: a bad filter raises before the dialog opens
         return self.dialog
 
     def hide(self):
