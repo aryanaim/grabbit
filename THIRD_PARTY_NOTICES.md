@@ -7,7 +7,7 @@ The release build, `Grabbit.exe`, also bundles the software below. Each part sta
 | Component | Version | License | Source |
 |---|---|---|---|
 | FFmpeg (essentials build by gyan.dev) | 9.1 | GPL-3.0-or-later | https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz, build details and included libraries: https://www.gyan.dev/ffmpeg/builds/ |
-| yt-dlp | 2026.12.06 | Unlicense | https://github.com/yt-dlp/yt-dlp |
+| yt-dlp | 2026.12.12 | Unlicense | https://github.com/yt-dlp/yt-dlp |
 | certifi (Mozilla's CA certificates) | 2026.11.20 | MPL-2.0 | https://github.com/certifi/python-certifi |
 | yt-dlp-ejs (YouTube challenge solver) | 0.9.0 | Unlicense AND MIT AND ISC | https://github.com/yt-dlp/ejs |
 | Playwright for Python (includes the Playwright driver) | 1.66.0 | Apache-2.0 | https://github.com/microsoft/playwright-python |
