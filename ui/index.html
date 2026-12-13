@@ -91,10 +91,10 @@ footer .caption { color: var(--bar-text); }
 /* Motion. Transitions, not keyframes: they pick up from where they are, so quick repeat clicks and the
    10-a-second progress updates never restart. allow-discrete keeps a hidden element on screen while it fades
    out; engines without it drop that declaration and keep the plain one above, so things just appear. */
-#copy { transition: color .2s ease, opacity .2s var(--ease-out), transform .12s var(--ease-out), display .2s allow-discrete; }
+#copy, #show { transition: color .2s ease, opacity .2s var(--ease-out), transform .12s var(--ease-out), display .2s allow-discrete; }
 #options { transition: opacity .2s var(--ease-out), transform .2s var(--ease-out), display .2s allow-discrete; }
-#copy[hidden], #options[hidden] { opacity: 0; }
-@starting-style { #copy, #options { opacity: 0; } }
+#copy[hidden], #show[hidden], #options[hidden] { opacity: 0; }
+@starting-style { #copy, #show, #options { opacity: 0; } }
 @media (prefers-reduced-motion: no-preference) {  /* reduced motion keeps the fades and drops the movement */
   #options[hidden] { transform: translateY(-8px); }
   @starting-style { #options { transform: translateY(-8px); } }
@@ -118,6 +118,7 @@ footer .caption { color: var(--bar-text); }
   <div id="statusrow">
     <p id="status">Ready</p>
     <button id="copy" class="link" hidden>Copy</button>
+    <button id="show" class="link" hidden>Show in folder</button>
   </div>
   <section id="options" hidden>
     <div class="row">
@@ -136,6 +137,7 @@ footer .caption { color: var(--bar-text); }
           <option value="720">720p</option>
           <option value="480">480p</option>
           <option value="360">360p</option>
+          <option value="audio">Audio only (m4a)</option>
         </select>
       </div>
     </div>
@@ -177,6 +179,7 @@ window.ui = {
       const error = /^(Failed|Grab failed)/.test(s.status);
       document.body.classList.toggle("error", error);
       $("copy").hidden = !error;
+      $("show").hidden = !s.saved;  // only "Done" comes with saved: true
     }
     if ("pct" in s) {
       $("pct").textContent = Math.round(s.pct) + "%";
@@ -219,12 +222,14 @@ function act() {
     $("action").disabled = true;
     call("cancel");
   } else if (!$("action").disabled) {
-    call("download", $("url").value, $("referer").value, $("quality").value);
+    call("download", $("url").value, $("referer").value);
   }
 }
 
 $("action").onclick = act;
-$("grab").onclick = () => call("grab", $("url").value, $("quality").value);
+$("grab").onclick = () => call("grab", $("url").value);
+$("quality").onchange = () => call("set_quality", $("quality").value);
+$("show").onclick = () => call("show_file");
 $("toggle").onclick = () => {
   $("options").hidden = !$("options").hidden;
   $("toggle").textContent = $("options").hidden ? "Show options" : "Hide options";
@@ -263,7 +268,7 @@ $("paste").onclick = async () => {
 window.addEventListener("pywebviewready", async () => {
   await document.fonts.ready;  // so the smoke test sees the bundled font loaded
   const s = await call("ready");
-  if (s) ui.update({folder: s.folder});
+  if (s) { ui.update({folder: s.folder}); $("quality").value = s.quality; }
 });
 </script>
 </body>

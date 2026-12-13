@@ -11,16 +11,19 @@ Get it from the [Releases](../../releases) page. There is nothing else to instal
 
 ## How to use it
 
-1. Paste a video link and click **Download**. Files are saved to your Downloads folder in the best available quality, merged into an mp4.
+1. Paste a video link and click **Download**. Files are saved to your Downloads folder in the best available quality, merged into an mp4. When it's done, **Show in folder** opens the folder with the file selected.
 2. If you get **Unsupported URL**, the site isn't supported by yt-dlp or is hiding the video behind a bot check. Click **Grab from browser** with the page link in the box. A separate browser window opens with a fresh profile. Play the video there; the window closes once the stream is found and the download starts.
    - This needs **Brave** or **Google Chrome** installed.
    - It takes the first video the page loads. If that turns out to be an ad, grab again.
-3. **Show options** has three settings:
+3. **Show options** has four settings:
    - **Save to**: where files go.
+   - **Quality**: the highest resolution to download, such as 1080p or 720p (a video that only comes larger is saved at its smallest size), or **Audio only**, saved as an m4a.
    - **Cookies**: a `cookies.txt` file exported from your browser, for videos you have to be logged in to watch. See [Videos that need a login](#videos-that-need-a-login).
    - **Referer**: the page a raw stream link came from. Some servers refuse stream links without it.
 
 If something fails, **Copy** puts the full error message on the clipboard.
+
+Save to and Quality are remembered between launches, in `settings.json` in `%APPDATA%\Grabbit` (Windows) or `~/Library/Application Support/Grabbit` (macOS). Delete that folder to reset them.
 
 Grabbit has no accounts, tracking or analytics. Apart from the videos you download, the only request it makes is a check with GitHub for a newer release when the app starts.
 

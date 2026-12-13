@@ -14,7 +14,7 @@ FFMPEG=${FFMPEG:-$(command -v ffmpeg || true)}
 rm -f grabbit_version.py
 [ -z "$GRABBIT_VERSION" ] || echo "VERSION = \"$GRABBIT_VERSION\"" > grabbit_version.py
 "$PYTHON" -m PyInstaller --noconfirm --windowed --name Grabbit \
-  --add-binary "$FFMPEG:." --add-data "ui:ui" --collect-data playwright downloader.py
+  --add-binary "$FFMPEG:." --add-data "ui:ui" --icon icon/grabbit.icns --collect-data playwright downloader.py
 "$PYTHON" update_notices.py "$FFMPEG" dist/THIRD_PARTY_NOTICES-macOS.md
 rm -rf build/dmg dist/Grabbit.dmg
 mkdir -p build/dmg

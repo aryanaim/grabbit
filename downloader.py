@@ -44,6 +44,9 @@ HINTS = {  # any of these substrings in an error -> what the user should do
 }
 RELEASES = "https://github.com/aryanaim/grabbit/releases/latest"
 GRAB_COOKIES = Path(tempfile.gettempdir()) / "grabbit_cookies.txt"  # the grabbed site's login cookies: deleted after use
+# Save to and Quality, kept between launches: %APPDATA%\Grabbit on Windows, ~/Library/Application Support/Grabbit on macOS
+SETTINGS = Path(os.environ.get("APPDATA") or Path.home() / "Library" / "Application Support") / "Grabbit" / "settings.json"
+QUALITIES = ("best", "2160", "1440", "1080", "720", "480", "360", "audio")  # the page's Quality list, same order
 
 
 def build_opts(folder, cookies="none", referer="", hook=None, user_agent="", quality="best"):
@@ -57,7 +60,10 @@ def build_opts(folder, cookies="none", referer="", hook=None, user_agent="", qua
         "progress_hooks": [hook] if hook else [],
         "match_filter": reject_live,
     }
-    if quality != "best":  # a height from Show options > Quality: the largest at or below it, else the smallest above it
+    if quality == "audio":  # m4a: plays everywhere, and AAC sources (most sites) are copied, not re-encoded
+        opts["format"] = "ba/b"
+        opts["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": "m4a"}]
+    elif quality != "best":  # a height from Show options > Quality: the largest at or below it, else the smallest above it
         opts["format_sort"] = [f"res:{int(quality)}"]
     if getattr(sys, "frozen", False):  # PyInstaller exe: recipients have no ffmpeg on PATH
         opts["ffmpeg_location"] = str(Path(sys._MEIPASS) / ("ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"))
@@ -101,6 +107,14 @@ def newer_release(current):
         return tag if version_key(tag) > version_key(current) else None
     except Exception:  # offline, rate-limited, no releases: just don't offer an update
         return None
+
+
+def load_settings():
+    try:
+        saved = json.loads(SETTINGS.read_text(encoding="utf-8"))
+        return saved if isinstance(saved, dict) else {}
+    except (OSError, ValueError):  # first launch, or a damaged file: defaults
+        return {}
 
 
 def bundled_node():
@@ -184,15 +198,18 @@ class App:
 
     def __init__(self):
         self._window = None  # set by main()
-        self._folder = str(Path.home() / "Downloads")
+        saved = load_settings()
+        folder = saved.get("folder")  # gone (unplugged drive, deleted folder): back to Downloads
+        self._folder = folder if isinstance(folder, str) and Path(folder).is_dir() else str(Path.home() / "Downloads")
+        self._quality = saved.get("quality") if saved.get("quality") in QUALITIES else "best"
         self._cookies = "none"  # or the path of an exported cookies.txt
         self._referer = ""
         self._user_agent = ""  # set by Grab from browser
-        self._quality = "best"  # or a height such as "720", from Show options > Quality
         self._busy = threading.Lock()  # held by the worker thread while a grab or download runs
         self._downloading = False
         self._stop = threading.Event()  # Cancel: the progress hook and urlopen raise once set
         self._partials = set()  # files the current download is writing
+        self._last_file = ""  # the last finished file, for Show in folder
         self._ready = threading.Event()  # the page has loaded and called ready()
         self._last_push = 0.0
 
@@ -202,22 +219,21 @@ class App:
         self._ready.set()
         if VERSION:
             threading.Thread(target=self._check_update, daemon=True).start()
-        return {"folder": self._folder}
+        return {"folder": self._folder, "quality": self._quality}
 
-    def download(self, url, referer="", quality="best"):
+    def download(self, url, referer=""):
         if not url.strip():
             return self._ui(status="Paste a URL first.")
         if self._busy.acquire(blocking=False):  # one at a time: Enter and the button can race
-            self._referer, self._quality = referer.strip(), quality
+            self._referer = referer.strip()
             threading.Thread(target=self._work, args=(self._download, with_scheme(url.strip())), daemon=True).start()
 
-    def grab(self, url, quality="best"):
+    def grab(self, url):
         if not url.strip():
             return self._ui(status="Paste the video page URL first.")
         if not find_browser():
             return self._ui(status="Grab from browser needs Brave or Google Chrome installed.")
         if self._busy.acquire(blocking=False):
-            self._quality = quality
             self._ui(busy=True, status="A browser window is opening. Play the video there; it closes by itself once the stream is found.")
             threading.Thread(target=self._work, args=(self._grab, with_scheme(url.strip())), daemon=True).start()
 
@@ -228,6 +244,12 @@ class App:
         if chosen := self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=self._folder):
             self._folder = chosen[0]
             self._ui(folder=self._folder)
+            self._save()
+
+    def set_quality(self, quality):
+        if quality in QUALITIES:
+            self._quality = quality
+            self._save()
 
     def pick_cookies(self):
         if chosen := self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=("cookies.txt (*.txt)", "All files (*.*)")):
@@ -237,6 +259,15 @@ class App:
     def clear_cookies(self):
         self._cookies = "none"
         self._ui(cookies="none")
+
+    def show_file(self):
+        """Opens the last download's folder with the file selected."""
+        if not self._last_file:
+            return
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", self._last_file])
+        else:  # the path comes from yt-dlp, never from the page, and a Windows path can't contain a quote
+            subprocess.Popen(f'explorer /select,"{self._last_file}"')
 
     def open_releases(self):
         webbrowser.open(RELEASES)
@@ -267,6 +298,11 @@ class App:
     def _ui(self, **state):  # any thread
         if self._window:
             self._window.run_js(f"ui.update({json.dumps(state)})")
+
+    def _save(self):
+        with contextlib.suppress(OSError):  # a read-only profile just means the settings aren't remembered
+            SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+            SETTINGS.write_text(json.dumps({"folder": self._folder, "quality": self._quality}), encoding="utf-8")
 
     def _check_update(self):
         if tag := newer_release(VERSION):
@@ -311,13 +347,17 @@ class App:
         elif d["status"] == "finished":
             self._ui(pct=100, status="Merging with ffmpeg…")
 
+    def _finished(self, path):  # yt-dlp's post hook: a video is complete, merged and converted
+        self._partials.clear()  # its files must never be deleted by a later Cancel (playlists, channels)
+        self._last_file = path
+
     def _download(self, target):  # worker thread; target: a URL, or a yt-dlp info dict from Grab from browser
         opts = build_opts(self._folder, self._cookies, self._referer, self._hook, self._user_agent, self._quality)
         folder = Path(opts["outtmpl"]).parent  # read first: YoutubeDL rewrites opts["outtmpl"] into a dict
-        # a finished video's file must never be deleted by a later Cancel (playlists, channels)
-        opts["post_hooks"] = [lambda _: self._partials.clear()]
+        opts["post_hooks"] = [self._finished]
         self._stop.clear()
         self._partials = set()
+        self._last_file = ""
         self._downloading = True
         self._ui(busy=True, downloading=True, pct=0, status="Starting…")
         cancelled = False
@@ -331,7 +371,7 @@ class App:
                     ydl.process_ie_result(target, download=True)
                 else:
                     ydl.download([target])
-            self._ui(pct=100, status=f"Done. Saved to {folder}")
+            self._ui(pct=100, status=f"Done. Saved to {folder}", saved=bool(self._last_file))
         except yt_dlp.utils.DownloadCancelled:
             cancelled = True
         except Exception as e:
