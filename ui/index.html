@@ -91,10 +91,10 @@ footer .caption { color: var(--bar-text); }
 /* Motion. Transitions, not keyframes: they pick up from where they are, so quick repeat clicks and the
    10-a-second progress updates never restart. allow-discrete keeps a hidden element on screen while it fades
    out; engines without it drop that declaration and keep the plain one above, so things just appear. */
-#copy, #show { transition: color .2s ease, opacity .2s var(--ease-out), transform .12s var(--ease-out), display .2s allow-discrete; }
+#copy, #show, #clear, #update { transition: color .2s ease, opacity .2s var(--ease-out), transform .12s var(--ease-out), display .2s allow-discrete; }
 #options { transition: opacity .2s var(--ease-out), transform .2s var(--ease-out), display .2s allow-discrete; }
-#copy[hidden], #show[hidden], #options[hidden] { opacity: 0; }
-@starting-style { #copy, #show, #options { opacity: 0; } }
+#copy[hidden], #show[hidden], #clear[hidden], #update[hidden], #options[hidden] { opacity: 0; }
+@starting-style { #copy, #show, #clear, #update, #options { opacity: 0; } }
 @media (prefers-reduced-motion: no-preference) {  /* reduced motion keeps the fades and drops the movement */
   #options[hidden] { transform: translateY(-8px); }
   @starting-style { #options { transform: translateY(-8px); } }
@@ -170,6 +170,7 @@ const $ = id => document.getElementById(id);
 const api = () => window.pywebview.api;
 const name = path => path.split(/[\\/]/).filter(Boolean).pop() || path;
 let downloading = false;
+let shown = 0;  // the progress line's scale
 
 // Python pushes state here (downloader.py App._ui); any subset of these keys
 window.ui = {
@@ -183,7 +184,10 @@ window.ui = {
     }
     if ("pct" in s) {
       $("pct").textContent = Math.round(s.pct) + "%";
-      $("progress").style.transform = `scaleX(${s.pct / 100})`;
+      const scale = s.pct / 100;
+      // only forward slides: a drop (next download, Failed, Cancelled, the audio after the video) jumps, so it never looks undone
+      $("progress").style.transition = scale < shown ? "none" : "";
+      $("progress").style.transform = `scaleX(${shown = scale})`;
     }
     if ("busy" in s) {
       $("grab").disabled = s.busy;
