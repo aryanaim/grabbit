@@ -185,8 +185,9 @@ window.ui = {
     if ("pct" in s) {
       $("pct").textContent = Math.round(s.pct) + "%";
       const scale = s.pct / 100;
-      // only forward slides: a drop (next download, Failed, Cancelled, the audio after the video) jumps, so it never looks undone
-      $("progress").style.transition = scale < shown ? "none" : "";
+      // a reset (next download, Failed, Cancelled, the audio after the video) drops to near 0 and jumps, so it never looks
+      // undone; the small dips of a guessed size (HLS) still slide
+      $("progress").style.transition = scale < shown / 2 ? "none" : "";
       $("progress").style.transform = `scaleX(${shown = scale})`;
     }
     if ("busy" in s) {
