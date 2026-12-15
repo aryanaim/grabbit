@@ -56,7 +56,7 @@ nav { display: flex; gap: 24px; margin-top: 10px; }
 #status { flex: 1; font-size: 12px; line-height: 1.6; color: var(--gray); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; transition: color .2s ease; }
 body.error #status { color: var(--text); }
 
-#options { width: 100%; margin-top: 20px; border-bottom: 1px solid var(--line); }
+#options, #traced { width: 100%; margin-top: 20px; border-bottom: 1px solid var(--line); }
 .row { display: grid; grid-template-columns: 80px 1fr auto; gap: 12px; align-items: center; min-height: 44px; border-top: 1px solid var(--line); }
 .row .value { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row input { grid-column: 2 / 4; height: 30px; font-size: 12px; }
@@ -72,6 +72,8 @@ select {
   border: 1px solid var(--line); border-radius: 0; outline: none; cursor: pointer; transition: border-color .2s;
 }
 .row .actions { display: flex; gap: 16px; }
+/* a traced video's findings: long values wrap, and can be selected and copied */
+.row .text { grid-column: 2 / 4; padding: 12px 0; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
 footer {
   position: relative; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
@@ -92,12 +94,12 @@ footer .caption { color: var(--bar-text); }
    10-a-second progress updates never restart. allow-discrete keeps a hidden element on screen while it fades
    out; engines without it drop that declaration and keep the plain one above, so things just appear. */
 #copy, #show, #clear, #update { transition: color .2s ease, opacity .2s var(--ease-out), transform .12s var(--ease-out), display .2s allow-discrete; }
-#options { transition: opacity .2s var(--ease-out), transform .2s var(--ease-out), display .2s allow-discrete; }
-#copy[hidden], #show[hidden], #clear[hidden], #update[hidden], #options[hidden] { opacity: 0; }
-@starting-style { #copy, #show, #clear, #update, #options { opacity: 0; } }
+#options, #traced { transition: opacity .2s var(--ease-out), transform .2s var(--ease-out), display .2s allow-discrete; }
+#copy[hidden], #show[hidden], #clear[hidden], #update[hidden], #options[hidden], #traced[hidden] { opacity: 0; }
+@starting-style { #copy, #show, #clear, #update, #options, #traced { opacity: 0; } }
 @media (prefers-reduced-motion: no-preference) {  /* reduced motion keeps the fades and drops the movement */
-  #options[hidden] { transform: translateY(-8px); }
-  @starting-style { #options { transform: translateY(-8px); } }
+  #options[hidden], #traced[hidden] { transform: translateY(-8px); }
+  @starting-style { #options, #traced { transform: translateY(-8px); } }
   button:active:not(:disabled) { transform: scale(.97); }
 }
 </style>
@@ -114,12 +116,21 @@ footer .caption { color: var(--bar-text); }
   <nav>
     <button id="grab" class="link">Grab from browser</button>
     <button id="toggle" class="link">Show options</button>
+    <button id="trace" class="link">Trace a video</button>
   </nav>
   <div id="statusrow">
     <p id="status">Ready</p>
     <button id="copy" class="link" hidden>Copy</button>
     <button id="show" class="link" hidden>Show in folder</button>
   </div>
+  <section id="traced" hidden>
+    <div class="row">
+      <span class="caption">Traced</span>
+      <span id="tracefile" class="value"></span>
+      <div class="actions"><button id="untrace" class="link">Close</button></div>
+    </div>
+    <div id="findings"></div>
+  </section>
   <section id="options" hidden>
     <div class="row">
       <span class="caption">Save to</span>
@@ -243,6 +254,20 @@ $("change").onclick = () => call("pick_folder");
 $("choose").onclick = () => call("pick_cookies");
 $("clear").onclick = () => call("clear_cookies");
 $("update").onclick = () => call("open_releases");
+// Trace a video: Python picks the file and reads it; the findings come from the file, so only ever as text
+$("trace").onclick = async () => {
+  const r = await call("trace");
+  if (!r) return;  // dialog cancelled, or it failed and the status says why
+  const cell = (className, textContent) => Object.assign(document.createElement("span"), {className, textContent});
+  $("tracefile").textContent = r.file;
+  $("findings").replaceChildren(...r.rows.map(([label, value]) => {
+    const row = Object.assign(document.createElement("div"), {className: "row"});
+    row.append(cell("caption", label), cell("text", value));
+    return row;
+  }));
+  $("traced").hidden = false;
+};
+$("untrace").onclick = () => { $("traced").hidden = true; };
 $("copy").onclick = () => {
   const area = Object.assign(document.createElement("textarea"), {value: $("status").textContent});
   document.body.append(area);

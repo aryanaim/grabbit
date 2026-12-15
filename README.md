@@ -27,6 +27,17 @@ Save to and Quality are remembered between launches, in `settings.json` in `%APP
 
 Grabbit has no accounts, tracking or analytics. Apart from the videos you download, the only request it makes is a check with GitHub for a newer release when the app starts.
 
+## Where has this video been?
+
+**Trace a video** reads the traces that platforms, apps and phones leave inside a video file and lists them. It works offline and changes nothing. Pick any video, such as one you downloaded or one someone sent you:
+
+- **Seen on**: platforms whose fingerprints are in the file. A clip reposted to Telegram can still show it came from X, for example.
+- **Device**: the phone that recorded it, with the time and GPS position when the phone saved them.
+- **Encoder** and **Written by**: the software that encoded the video and the software that last wrote the file.
+- For TikTok videos, TikTok's AI-generated content label and its internal video ID.
+
+It knows YouTube, TikTok and X (Twitter) so far; each was checked against real files from that site. Container tags are lost when a file is re-saved, but the encoder strings inside the video usually survive, so a downloaded copy still shows where it came from. A file that was re-encoded, or had its metadata stripped, can show nothing. "No trace" doesn't prove a video is original.
+
 ## Videos that need a login
 
 Age-restricted, members-only and private videos only download if Grabbit can use your login for that site. **Grab from browser** can't help with these: its window is a fresh browser profile that isn't logged in to anything. Instead, export your cookies for the site to a `cookies.txt` file and give Grabbit that file.
@@ -71,9 +82,9 @@ build.bat
 
 On an Apple Silicon Mac, set up the same way (`python3 -m venv .venv`, `source .venv/bin/activate`, `pip install -r requirements.txt`) with a static FFmpeg build on your `PATH`, such as the one from [ffmpeg.martin-riedl.de](https://ffmpeg.martin-riedl.de), then run `sh build.sh`. It builds `dist/Grabbit.dmg`.
 
-The window is a web page, `ui/index.html`, shown by [pywebview](https://pywebview.flowrl.com) in the system's web view: WebView2 on Windows, WebKit on macOS. The Python side is `App` in `downloader.py`.
+The window is a web page, `ui/index.html`, shown by [pywebview](https://pywebview.flowrl.com) in the system's web view: WebView2 on Windows, WebKit on macOS. The Python side is `App` in `downloader.py`; **Trace a video** is `provenance.py`, where each platform's fingerprints are listed.
 
-To check a build without clicking through the UI, set `GRABBIT_SMOKE` to `page_url|output_folder` and run it (on macOS, run `Grabbit.app/Contents/MacOS/Grabbit`). It grabs the first stream from the page, downloads it and exits with code 0. On failure it exits with 1 and writes `smoke_error.txt` to the output folder.
+To check a build without clicking through the UI, set `GRABBIT_SMOKE` to `page_url|output_folder` and run it (on macOS, run `Grabbit.app/Contents/MacOS/Grabbit`). It grabs the first stream from the page, downloads it, traces the file and exits with code 0. On failure it exits with 1 and writes `smoke_error.txt` to the output folder.
 
 ## Use it responsibly
 

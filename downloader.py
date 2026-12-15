@@ -20,6 +20,8 @@ import webview
 import yt_dlp
 from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
 
+import provenance
+
 if sys.platform == "win32":
     import winreg
 try:
@@ -65,8 +67,8 @@ def build_opts(folder, cookies="none", referer="", hook=None, user_agent="", qua
         opts["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": "m4a"}]
     elif quality != "best":  # a height from Show options > Quality: the largest at or below it, else the smallest above it
         opts["format_sort"] = [f"res:{int(quality)}"]
-    if getattr(sys, "frozen", False):  # PyInstaller exe: recipients have no ffmpeg on PATH
-        opts["ffmpeg_location"] = str(Path(sys._MEIPASS) / ("ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"))
+    if ffmpeg := bundled_ffmpeg():
+        opts["ffmpeg_location"] = ffmpeg
     if node := bundled_node():
         opts["js_runtimes"] = {"node": {"path": node}}  # YouTube's JS challenges (yt-dlp-ejs); yt-dlp only looks for deno
     if cookies != "none":
@@ -115,6 +117,13 @@ def load_settings():
         return saved if isinstance(saved, dict) else {}
     except (OSError, ValueError):  # first launch, or a damaged file: defaults
         return {}
+
+
+def bundled_ffmpeg():
+    """The ffmpeg inside the PyInstaller exe (recipients have none on PATH), or None from a source checkout."""
+    if getattr(sys, "frozen", False):
+        return str(Path(sys._MEIPASS) / ("ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"))
+    return None
 
 
 def bundled_node():
@@ -268,6 +277,18 @@ class App:
             subprocess.Popen(["open", "-R", self._last_file])
         else:  # the path comes from yt-dlp, never from the page, and a Windows path can't contain a quote
             subprocess.Popen(f'explorer /select,"{self._last_file}"')
+
+    def trace(self):
+        """Trace a video: picks a file and returns where it has been, for the page to show."""
+        chosen = self._window.create_file_dialog(webview.FileDialog.OPEN, directory=self._folder, file_types=(
+            "Videos (*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.3gp)", "All files (*.*)"))
+        if not chosen:
+            return None
+        try:
+            rows = provenance.trace(chosen[0], bundled_ffmpeg() or "ffmpeg")
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            return self._ui(status=f"Failed: couldn't trace {Path(chosen[0]).name}: {e}")
+        return {"file": Path(chosen[0]).name, "rows": rows}
 
     def open_releases(self):
         webbrowser.open(RELEASES)
@@ -444,6 +465,8 @@ if __name__ == "__main__":
                 assert FFmpegPostProcessor(ydl).available, "bundled ffmpeg not found"
                 ydl.process_ie_result(info, download=True)
                 ydl.urlopen("https://pypi.org/simple/yt-dlp/").read()  # HTTPS works: the bundle can verify certificates
+            rows = provenance.trace(next(Path(folder).glob("*.mp4")), bundled_ffmpeg())
+            assert ["Encoder", "x264"] in [[k, v[:4]] for k, v in rows], rows  # the smoke video is libx264
         except BaseException:  # a --windowed exe has no console: leave the traceback next to the output
             import traceback
             Path(folder, "smoke_error.txt").write_text(traceback.format_exc())

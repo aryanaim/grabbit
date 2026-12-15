@@ -91,6 +91,86 @@ assert picked("audio") == "1080"
 # the page's Quality list is the one Python accepts
 assert re.findall(r'<option value="([^"]+)"', (Path(__file__).parent / "ui" / "index.html").read_text(encoding="utf-8")) == list(QUALITIES)
 
+# Trace a video: ffmpeg's report (real ones, IDs changed) and the start of the file -> where the video has been
+import shutil
+import subprocess
+from provenance import parse_dump, report, trace
+tiktok = parse_dump("""Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 't.mp4':
+  Metadata:
+    major_brand     : isom
+    minor_version   : 512
+    compatible_brands: isomiso2mp41
+    aigc_info       : {"aigc_label_type":0}
+    comment         : vid:v15044gf0000aaaaaaaaaaaaaaaaaaaa
+    vid_md5         : 0123456789abcdef0123456789abcdef
+    encoder         : Lavf58.76.100
+  Duration: 00:00:51.70, start: 0.000000, bitrate: 487 kb/s
+  Stream #0:0[0x1](und): Audio: aac (HE-AACv2) (mp4a / 0x6134706D), 44100 Hz, stereo, fltp, 48 kb/s (default)
+    Metadata:
+      handler_name    : SoundHandler
+  Stream #0:1[0x2](und): Video: hevc (Main) (hvc1 / 0x31637668), yuv420p(tv, bt709), 576x1024, 432 kb/s, SAR 1:1 DAR 9:16, 30 fps, 30 tbr, 15360 tbn (default)
+    Metadata:
+      handler_name    : VideoHandler
+At least one output file must be specified""")
+assert "Duration" not in tiktok[0] and [s["tags"] for s in tiktok[1]] == [{"handler_name": "SoundHandler"}, {"handler_name": "VideoHandler"}]
+sei = b"\x00\x01N\x01\x05,\xa2\xde\t\xb5\x17G\xdb\xbbU\xa4\xfe\x7f\xc2\xfcNByteVC1-v1.10.0.4 \x80\x00"  # its UUID ends in "N"
+assert report(*tiktok, sei) == [["Seen on", "TikTok: vid_md5 tag, aigc_info tag, ByteVC1-v1.10.0.4 encoder"],
+                                ["Video", "hevc (Main), 576x1024"], ["Encoder", "ByteVC1-v1.10.0.4"],
+                                ["Written by", "FFmpeg (Lavf58.76.100)"],
+                                ["AI label", '{"aigc_label_type":0} (TikTok\'s AI-generated content label)'],
+                                ["TikTok ID", "v15044gf0000aaaaaaaaaaaaaaaaaaaa"]]
+# merged by Grabbit: the container's own tags are FFmpeg's now, but the handler names and the bitstream still tell
+merged = parse_dump("""Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'x.mp4':
+  Metadata:
+    major_brand     : isom
+    encoder         : Lavf63.1.101
+  Duration: 00:01:54.37, start: 0.000000, bitrate: 336 kb/s
+  Stream #0:0[0x1](und): Video: h264 (Main) (avc1 / 0x31637661), yuv420p(progressive), 640x360, 202 kb/s, 23.98 fps (default)
+    Metadata:
+      handler_name    : Twitter-vork muxer
+  Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz, stereo, fltp, 128 kb/s (default)
+    Metadata:
+      handler_name    : Twitter-vork muxer""")
+x264 = b"\xee\xefx264 - core 164 r3095 baee400 - H.264/MPEG-4 AVC codec - options: cabac=1\x80"
+assert report(*merged, x264 * 3) == [["Seen on", "X (Twitter): handler Twitter-vork muxer"], ["Video", "h264 (Main), 640x360"],
+                                     ["Encoder", "x264 - core 164 r3095"], ["Written by", "FFmpeg (Lavf63.1.101)"]]
+# a phone's own file: device, time and place; chapter titles and side data stay out, a value's next line joins it
+phone = parse_dump("""Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'IMG_0001.MOV':
+  Metadata:
+    major_brand     : qt
+    creation_time   : 2026-03-01T10:00:00.000000Z
+    com.apple.quicktime.location.ISO6709: +48.8584+002.2945+035.000/
+    com.apple.quicktime.make: Apple
+    com.apple.quicktime.model: iPhone 15 Pro
+    com.apple.quicktime.software: 18.3
+    com.apple.quicktime.creationdate: 2026-03-01T11:00:00+0100
+    comment         : line one
+                    : line two
+  Duration: 00:00:03.00, start: 0.000000, bitrate: 9000 kb/s
+  Chapters:
+    Chapter #0:0: start 0.000000, end 3.000000
+      Metadata:
+        title           : Chapter 1
+  Stream #0:0[0x1](und): Video: hevc (Main 10) (hvc1 / 0x31637668), yuv420p10le(tv, bt2020nc/bt2020/arib-std-b67), 1920x1080, 9000 kb/s, 30 fps (default)
+    Metadata:
+      handler_name    : Core Media Video
+    Side data:
+      displaymatrix: rotation of -90.00 degrees""")
+assert phone[0]["comment"] == "line one\nline two" and "title" not in phone[0]
+assert phone[1] == [{"codec": phone[1][0]["codec"], "tags": {"handler_name": "Core Media Video"}}]
+assert report(*phone, b"") == [
+    ["Seen on", "No platform Grabbit knows left a trace. The file may have been re-encoded, or come from somewhere new."],
+    ["Device", "Apple iPhone 15 Pro, software 18.3"], ["Recorded", "2026-03-01T11:00:00+0100"],
+    ["Location", "+48.8584+002.2945+035.000/ (the GPS position it was recorded at)"],
+    ["Video", "hevc (Main 10), 1920x1080"], ["Handler", "Core Media Video"], ["File date", "2026-03-01 10:00:00 UTC"]]
+assert report({"com.android.version": "14"}, [], b"~Elemental Video Engine(tm) www")[1:] == [
+    ["Device", "Android 14"], ["Encoder", "Elemental Video Engine (AWS, used by Pinterest and many other sites)"]]
+if shutil.which("ffmpeg"):  # all of it with a real ffmpeg (release builds have one): a libx264 clip, a path with é and a space
+    clip = Path(tempfile.mkdtemp()) / "clip é.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=64x64:rate=5", "-t", "1", "-c:v", "libx264",
+                    str(clip)], check=True)
+    assert [k for k, v in trace(clip)] == ["Seen on", "Video", "Encoder", "Written by"]
+
 # The window: a stand-in records what Python sends the page (ui.update), so this runs without a display
 class FakeWindow:
     def __init__(self):
@@ -131,7 +211,7 @@ app._window = FakeWindow()
 assert VERSION == "" and app.ready() == {"folder": str(Path.home() / "Downloads"), "quality": "best"}  # no update check
 api = {n for n in dir(app) if not n.startswith("_")}  # what pywebview hands the page: methods only, no state
 assert api == {"ready", "download", "grab", "cancel", "pick_folder", "pick_cookies", "clear_cookies", "open_releases",
-               "clipboard", "set_quality", "show_file"}, api
+               "clipboard", "set_quality", "show_file", "trace"}, api
 assert isinstance(app.clipboard(), str)
 
 app.download("   ")  # empty URL: must not start a download
@@ -155,6 +235,16 @@ assert page(app)["cookies"] == "none" and app._cookies == "none"
 app._window.dialog = None  # dialog cancelled: nothing changes
 app.pick_folder()
 assert app._folder == str(Path("C:/picked"))
+
+# Trace a video: a cancelled dialog shows nothing; a file ffmpeg can't read (or no ffmpeg) says so in the status
+assert app.trace() is None
+notes = Path(tempfile.mkdtemp()) / "notes.txt"
+notes.write_text("not a video")
+app._window.dialog = (str(notes),)
+assert app.trace() is None and page(app)["status"].startswith("Failed: couldn't trace notes.txt: ")
+real_trace, downloader.provenance.trace = downloader.provenance.trace, lambda path, ffmpeg: [["Seen on", "TikTok: vid_md5 tag"]]
+assert app.trace() == {"file": "notes.txt", "rows": [["Seen on", "TikTok: vid_md5 tag"]]}
+downloader.provenance.trace = real_trace
 
 # Save to and Quality are remembered between launches; a missing folder or a damaged file means the defaults
 kept = tempfile.mkdtemp()
