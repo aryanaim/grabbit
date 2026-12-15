@@ -455,6 +455,9 @@ def main():
 if __name__ == "__main__":
     if smoke := os.environ.get("GRABBIT_SMOKE"):  # build check for the exe: "page_url|folder", grab + download, exit code
         page_url, folder = smoke.split("|")
+        if sys.stderr:  # a hang prints where it is to the CI log before the workflow's 3-minute kill (the Windows exe has no stderr)
+            import faulthandler
+            faulthandler.dump_traceback_later(150, exit=True)
         try:
             check_window()
             assert VERSION == os.environ.get("GRABBIT_VERSION", VERSION), "release version missing from the build"
