@@ -22,6 +22,7 @@ PLATFORMS = [
 ENCODERS = re.compile(rb"x264 - core \d+(?: r\d+)?|x265 \(build \d+\)|ByteVC1-[\w.]+|v265-v[\w.]+|Elemental Video Engine")
 SCAN = 16 << 20  # shortcut: the strings sit in the first keyframe, which a moov box over 16 MB (hours of video) pushes past
 DEFAULT_HANDLERS = {"", "VideoHandler", "SoundHandler"}  # FFmpeg's, when a file brings none of its own
+HARDWARE = {"qsv": "Intel Quick Sync", "nvenc": "NVIDIA NVENC", "amf": "AMD AMF", "videotoolbox": "Apple VideoToolbox"}
 
 
 def parse_dump(text):
@@ -48,8 +49,8 @@ def parse_dump(text):
     return container, streams
 
 
-def report(container, streams, data):
-    """[label, value] rows for the page, platforms first. data: the start of the file."""
+def report(container, streams, data, own=None):
+    """[label, value] rows for the page, platforms first. data: the start of the file. own: the tracing ffmpeg's Lavf version."""
     handlers = list(dict.fromkeys(s["tags"].get("handler_name", "") for s in streams))
     encoders = list(dict.fromkeys(m.decode() for m in ENCODERS.findall(data)))
     evidence, used = {}, set()
@@ -77,14 +78,20 @@ def report(container, streams, data):
         rows.append(["Recorded", recorded])
     if where := tag("com.apple.quicktime.location.ISO6709") or tag("location"):
         rows.append(["Location", f"{where} (the GPS position it was recorded at)"])
-    if video := next((s["codec"] for s in streams if s["codec"].startswith("Video:")), None):
-        codec = re.match(r"Video: (\w+)(?: \(([^)]*)\))?", video)
-        size = re.search(r"\b\d{2,5}x\d{2,5}\b", video)
+    if video := next((s for s in streams if s["codec"].startswith("Video:")), None):
+        codec = re.match(r"Video: (\w+)(?: \(([^)]*)\))?", video["codec"])
+        size = re.search(r"\b\d{2,5}x\d{2,5}\b", video["codec"])
         rows.append(["Video", ", ".join(filter(None, [f"{codec[1]} ({codec[2]})" if codec[2] else codec[1], size and size[0]]))])
     for e in encoders:
         rows.append(["Encoder", e + (" (AWS, used by Pinterest and many other sites)" if e.startswith("Elemental") else "")])
+    # the video stream's own tag, kept through remuxing: which FFmpeg encoder made it ("Lavc62.28.102 h264_qsv")
+    if made := video and video["tags"].get("encoder"):
+        lavc = re.fullmatch(r"(Lavc[\d.]+) (\w+)", made)
+        hw = lavc and HARDWARE.get(lavc[2].rpartition("_")[2])
+        rows.append(["Encoded", (f"FFmpeg {lavc[2]} ({lavc[1]})" if lavc else made) + (f", the {hw} hardware encoder" if hw else "")])
     if muxer := tag("encoder"):
-        rows.append(["Written by", f"FFmpeg ({muxer})" if muxer.startswith("Lavf") else muxer])
+        mine = ", the version Grabbit uses: most likely Grabbit itself, saving the download" if muxer == own else ""
+        rows.append(["Written by", f"FFmpeg ({muxer}){mine}" if muxer.startswith("Lavf") else muxer])
     rows += [["Handler", h] for h in handlers if h not in DEFAULT_HANDLERS | used]
     if created := tag("creation_time"):
         rows.append(["File date", created[:19].replace("T", " ") + " UTC"])
@@ -98,10 +105,13 @@ def report(container, streams, data):
 def trace(path, ffmpeg="ffmpeg"):
     """The report for the video at path. Raises OSError (no ffmpeg, unreadable file), ValueError (no video in it)
     or subprocess.TimeoutExpired."""
-    run = subprocess.run([ffmpeg, "-hide_banner", "-i", f"file:{path}"], capture_output=True, timeout=60,
+    # with the banner: it gives this ffmpeg's own version, to tell a file Grabbit itself saved
+    run = subprocess.run([ffmpeg, "-i", f"file:{path}"], capture_output=True, timeout=60,
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # no console flash from the windowed exe
-    container, streams = parse_dump(run.stderr.decode("utf-8", "replace"))
+    text = run.stderr.decode("utf-8", "replace")
+    container, streams = parse_dump(text)
+    own = re.search(r"libavformat\s+(\d+)\.\s*(\d+)\.\s*(\d+)", text)
     if not any(s["codec"].startswith("Video:") for s in streams):
         raise ValueError("ffmpeg found no video in it")
     with open(path, "rb") as f:
-        return report(container, streams, f.read(SCAN))
+        return report(container, streams, f.read(SCAN), own and "Lavf{}.{}.{}".format(*own.groups()))

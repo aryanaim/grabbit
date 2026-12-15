@@ -33,7 +33,7 @@ Grabbit has no accounts, tracking or analytics. Apart from the videos you downlo
 
 - **Seen on**: platforms whose fingerprints are in the file. A clip reposted to Telegram can still show it came from X, for example.
 - **Device**: the phone that recorded it, with the time and GPS position when the phone saved them.
-- **Encoder** and **Written by**: the software that encoded the video and the software that last wrote the file.
+- **Encoder**, **Encoded** and **Written by**: the software that encoded the video (and whether it was a hardware encoder, such as Intel Quick Sync) and the software that last wrote the file. When that's Grabbit's own FFmpeg, saving a download, it says so.
 - For TikTok videos, TikTok's AI-generated content label and its internal video ID.
 
 It knows YouTube, TikTok and X (Twitter) so far; each was checked against real files from that site. Container tags are lost when a file is re-saved, but the encoder strings inside the video usually survive, so a downloaded copy still shows where it came from. A file that was re-encoded, or had its metadata stripped, can show nothing. "No trace" doesn't prove a video is original.

@@ -134,6 +134,8 @@ merged = parse_dump("""Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'x.mp4':
 x264 = b"\xee\xefx264 - core 164 r3095 baee400 - H.264/MPEG-4 AVC codec - options: cabac=1\x80"
 assert report(*merged, x264 * 3) == [["Seen on", "X (Twitter): handler Twitter-vork muxer"], ["Video", "h264 (Main), 640x360"],
                                      ["Encoder", "x264 - core 164 r3095"], ["Written by", "FFmpeg (Lavf63.1.101)"]]
+assert report(*merged, x264, "Lavf63.1.101")[-1] == [  # traced with the same FFmpeg that merged it
+    "Written by", "FFmpeg (Lavf63.1.101), the version Grabbit uses: most likely Grabbit itself, saving the download"]
 # a phone's own file: device, time and place; chapter titles and side data stay out, a value's next line joins it
 phone = parse_dump("""Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'IMG_0001.MOV':
   Metadata:
@@ -165,11 +167,22 @@ assert report(*phone, b"") == [
     ["Video", "hevc (Main 10), 1920x1080"], ["Handler", "Core Media Video"], ["File date", "2026-03-01 10:00:00 UTC"]]
 assert report({"com.android.version": "14"}, [], b"~Elemental Video Engine(tm) www")[1:] == [
     ["Device", "Android 14"], ["Encoder", "Elemental Video Engine (AWS, used by Pinterest and many other sites)"]]
+# the video stream's encoder tag (a Pornhub download): an FFmpeg hardware encoder, and a non-FFmpeg one as written
+qsv = parse_dump("""  Stream #0:0[0x1](eng): Video: h264 (High) (avc1 / 0x31637661), yuv420p, 1920x1080, 5007 kb/s, 30 fps (default)
+    Metadata:
+      handler_name    : VideoHandler
+      encoder         : Lavc62.28.102 h264_qsv""")
+assert report(*qsv, b"")[2:] == [["Encoded", "FFmpeg h264_qsv (Lavc62.28.102), the Intel Quick Sync hardware encoder"]]
+qsv[1][0]["tags"]["encoder"] = "AVC Coding"
+assert report(*qsv, b"")[2:] == [["Encoded", "AVC Coding"]]
 if shutil.which("ffmpeg"):  # all of it with a real ffmpeg (release builds have one): a libx264 clip, a path with é and a space
     clip = Path(tempfile.mkdtemp()) / "clip é.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=64x64:rate=5", "-t", "1", "-c:v", "libx264",
                     str(clip)], check=True)
-    assert [k for k, v in trace(clip)] == ["Seen on", "Video", "Encoder", "Written by"]
+    rows = trace(clip)
+    assert [k for k, v in rows] == ["Seen on", "Video", "Encoder", "Encoded", "Written by"], rows
+    assert dict(rows)["Encoded"].startswith("FFmpeg libx264 (Lavc"), rows
+    assert dict(rows)["Written by"].endswith("most likely Grabbit itself, saving the download"), rows  # same ffmpeg made it
 
 # The window: a stand-in records what Python sends the page (ui.update), so this runs without a display
 class FakeWindow:
