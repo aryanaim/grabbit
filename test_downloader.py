@@ -94,7 +94,7 @@ assert re.findall(r'<option value="([^"]+)"', (Path(__file__).parent / "ui" / "i
 # Trace a video: ffmpeg's report (real ones, IDs changed) and the start of the file -> where the video has been
 import shutil
 import subprocess
-from provenance import parse_dump, report, trace
+from provenance import encoding, match, parse_dump, report, trace
 tiktok = parse_dump("""Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 't.mp4':
   Metadata:
     major_brand     : isom
@@ -175,6 +175,42 @@ qsv = parse_dump("""  Stream #0:0[0x1](eng): Video: h264 (High) (avc1 / 0x316376
 assert report(*qsv, b"")[2:] == [["Encoded", "FFmpeg h264_qsv (Lavc62.28.102), the Intel Quick Sync hardware encoder"]]
 qsv[1][0]["tags"]["encoder"] = "AVC Coding"
 assert report(*qsv, b"")[2:] == [["Encoded", "AVC Coding"]]
+# encoder settings from trace_headers: 3 s at 25 fps, a keyframe each second, I P B B in decode order
+line = "[trace_headers @ 0000020f3a1c] {}".format
+dump = ["Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'v.mp4':",
+        "  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p, 640x360, 500 kb/s, 25 fps, 25 tbr (default)",
+        line("Sequence Parameter Set"), line("8           profile_idc                                          01100100 = 100"),
+        line("51          pic_width_in_mbs_minus1                             000100111 = 39"),  # the size: left out
+        line("Supplemental Enhancement Information"), line("0           payload_type                       00000101 = 5")]
+for gop in range(3):
+    frames = [(True, gop * 25)] + [(False, gop * 25 + i + d) for i in range(1, 25, 3) for d in (2, 0, 1)]
+    for n, (key, pts) in enumerate(frames):
+        dump += [line(f"Packet: 900 bytes, {'key frame, ' if key else ''}pts {pts}, dts {pts - 2}, duration 1."),
+                 line("Slice Header"), line("0           cabac_init_idc                            1 = 0"),  # kept: 75 frames agree
+                 line(f"1           num_ref_idx_active_override_flag          1 = {n % 2}"),  # changes: left out
+                 line(f"2           slice_qp_delta                            1 = {n % 7}")]  # rate control: left out
+assert encoding("\n".join(dump)) == {"codec": "h264", "Sequence Parameter Set.profile_idc": 100,
+                                     "Slice Header.cabac_init_idc": 0, "keyframe_interval": 1.0, "reordered_run": 2}
+assert encoding("Input #0 ...\n  Stream #0:0: Video: h264, 25 fps") == {}  # no trace_headers output
+# the file's own words can't pose as its stream (a title with "0 fps" once divided by zero); fields printed without
+# bits, and packets without a pts or marked corrupt, still count
+tricky = ["Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'Stream #0:0: Video: vp9 9 fps.mp4':", "  Metadata:",
+          "    title           : Stream #0:0: Video: hevc 0 fps",
+          "  Stream #0:0[0x1](und): Video: h264 (High), yuv420p, 640x360, 25 fps, 25 tbr (default)",
+          line("Sequence Parameter Set"), line("8           profile_idc                                          01100100 = 100"),
+          line("63          tile_cols_log2                                                 = 0"),
+          line("64          frame_mbs_only_flag                                         1 = 1"),
+          line("Packet: 900 bytes, key frame, no pts, dts 0, duration 1."),
+          line("Packet: 400 bytes, corrupt, pts 2, dts 1, duration 1."), line("Packet: 400 bytes, pts 1, dts 2, duration 1.")]
+assert encoding("\n".join(tricky)) == {"codec": "h264", "Sequence Parameter Set.profile_idc": 100,
+                                       "Sequence Parameter Set.frame_mbs_only_flag": 1, "reordered_run": 1}
+fields = {"h264": ["a", "b", "c", "d"]}
+signatures = [["YouTube", "h264", [1, 2, 3, 4]], ["X (Twitter)", "h264", [1, 2, 5, 6]], [None, "h264", [1, 9, 9, 9]]]
+assert match({"codec": "h264", "a": 1, "b": 2, "c": 3, "d": 4}, fields, signatures) == ("YouTube", "h264", 4, 4)
+assert match({"codec": "h264", "a": 1, "b": 2, "c": 3, "d": 6}, fields, signatures) is None  # 1 off YouTube and X alike
+assert match({"codec": "h264", "a": 1, "b": 9, "c": 9, "d": 4}, fields, signatures) is None  # nearest: no platform's
+assert match({"codec": "hevc", "a": 1}, fields, signatures) is None  # no samples of its codec
+assert report({}, [], b"", settings=("YouTube", "av1", 58, 60))[0] == ["Seen on", "YouTube: its AV1 encoder settings (58 of 60 match)"]
 if shutil.which("ffmpeg"):  # all of it with a real ffmpeg (release builds have one): a libx264 clip, a path with é and a space
     clip = Path(tempfile.mkdtemp()) / "clip é.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=64x64:rate=5", "-t", "1", "-c:v", "libx264",
@@ -182,6 +218,11 @@ if shutil.which("ffmpeg"):  # all of it with a real ffmpeg (release builds have 
     rows = trace(clip)
     assert [k for k, v in rows] == ["Seen on", "Video", "Encoder", "Encoded", "Written by"], rows
     assert dict(rows)["Encoded"].startswith("FFmpeg libx264 (Lavc"), rows
+    assert dict(rows)["Seen on"].startswith("No platform"), rows  # a plain libx264 encode is no platform's
+    posing = clip.with_name("posing.mp4")  # its title poses as a 0 fps stream
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(clip), "-c", "copy", "-metadata", "title=Stream #0:0: Video: h264 0 fps",
+                    str(posing)], check=True)
+    assert dict(trace(posing))["Video"] == "h264 (High), 64x64"
     assert dict(rows)["Written by"].endswith("most likely Grabbit itself, saving the download"), rows  # same ffmpeg made it
 
 # The window: a stand-in records what Python sends the page (ui.update), so this runs without a display

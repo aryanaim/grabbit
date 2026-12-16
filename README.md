@@ -36,7 +36,11 @@ Grabbit has no accounts, tracking or analytics. Apart from the videos you downlo
 - **Encoder**, **Encoded** and **Written by**: the software that encoded the video (and whether it was a hardware encoder, such as Intel Quick Sync) and the software that last wrote the file. When that's Grabbit's own FFmpeg, saving a download, it says so.
 - For TikTok videos, TikTok's AI-generated content label and its internal video ID.
 
-It knows YouTube, TikTok and X (Twitter) so far; each was checked against real files from that site. Container tags are lost when a file is re-saved, but the encoder strings inside the video usually survive, so a downloaded copy still shows where it came from. A file that was re-encoded, or had its metadata stripped, can show nothing. "No trace" doesn't prove a video is original.
+It knows YouTube, TikTok and X (Twitter) so far; each was checked against real files from that site. Container tags are lost when a file is re-saved, but the encoder strings inside the video usually survive, so a downloaded copy still shows where it came from.
+
+When all of that has been stripped, it compares the encoder's settings in the video itself (reference frames, B-frames, keyframe spacing and dozens more) with those of nearly 800 sample videos, and names a platform only when its videos are clearly the closest: *Seen on: X (Twitter): its H.264 encoder settings (58 of 58 match)*. It knows YouTube, TikTok, X and Facebook or Instagram this way (the two share one encoder, so they can't be told apart). In a check where each sample video was left out in turn, it named the right platform for 64–94% of the files, depending on the platform, and never the wrong one; 3 of 106 files from other sites and local encoders were wrongly matched to one. That's an early result from 13–26 videos per platform, measured on the same samples its thresholds were tuned on, so expect less on videos it has never seen. These settings survive re-saving and metadata stripping, but not re-encoding, so they name the last platform that encoded the video, which isn't always where it started.
+
+A file that was re-encoded can show nothing. "No trace" doesn't prove a video is original.
 
 ## Videos that need a login
 
@@ -82,7 +86,7 @@ build.bat
 
 On an Apple Silicon Mac, set up the same way (`python3 -m venv .venv`, `source .venv/bin/activate`, `pip install -r requirements.txt`) with a static FFmpeg build on your `PATH`, such as the one from [ffmpeg.martin-riedl.de](https://ffmpeg.martin-riedl.de), then run `sh build.sh`. It builds `dist/Grabbit.dmg`.
 
-The window is a web page, `ui/index.html`, shown by [pywebview](https://pywebview.flowrl.com) in the system's web view: WebView2 on Windows, WebKit on macOS. The Python side is `App` in `downloader.py`; **Trace a video** is `provenance.py`, where each platform's fingerprints are listed.
+The window is a web page, `ui/index.html`, shown by [pywebview](https://pywebview.flowrl.com) in the system's web view: WebView2 on Windows, WebKit on macOS. The Python side is `App` in `downloader.py`; **Trace a video** is `provenance.py`, where each platform's fingerprints are listed. Its encoder-settings table, `fingerprints.py`, is generated: `python learn_fingerprints.py SAMPLES` rebuilds it from a folder of sample videos (one subfolder per platform, any other folder for videos no platform made) and first prints how well it identifies each video when that video is left out.
 
 To check a build without clicking through the UI, set `GRABBIT_SMOKE` to `page_url|output_folder` and run it (on macOS, run `Grabbit.app/Contents/MacOS/Grabbit`). It grabs the first stream from the page, downloads it, traces the file and exits with code 0. On failure it exits with 1 and writes `smoke_error.txt` to the output folder. If it's still running after 150 seconds, it prints where each thread is stuck to the terminal and exits with 1 (macOS; the Windows exe has no console).
 
