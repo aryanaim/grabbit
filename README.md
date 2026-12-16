@@ -84,7 +84,7 @@ On an Apple Silicon Mac, set up the same way (`python3 -m venv .venv`, `source .
 
 The window is a web page, `ui/index.html`, shown by [pywebview](https://pywebview.flowrl.com) in the system's web view: WebView2 on Windows, WebKit on macOS. The Python side is `App` in `downloader.py`; **Trace a video** is `provenance.py`, where each platform's fingerprints are listed.
 
-To check a build without clicking through the UI, set `GRABBIT_SMOKE` to `page_url|output_folder` and run it (on macOS, run `Grabbit.app/Contents/MacOS/Grabbit`). It grabs the first stream from the page, downloads it, traces the file and exits with code 0. On failure it exits with 1 and writes `smoke_error.txt` to the output folder.
+To check a build without clicking through the UI, set `GRABBIT_SMOKE` to `page_url|output_folder` and run it (on macOS, run `Grabbit.app/Contents/MacOS/Grabbit`). It grabs the first stream from the page, downloads it, traces the file and exits with code 0. On failure it exits with 1 and writes `smoke_error.txt` to the output folder. If it's still running after 150 seconds, it prints where each thread is stuck to the terminal and exits with 1 (macOS; the Windows exe has no console).
 
 ## Use it responsibly
 

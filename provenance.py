@@ -2,7 +2,7 @@
 
 Two layers: the container's tags, from ffmpeg's report (only ffmpeg is bundled, not ffprobe), and the encoder strings
 inside the video data. Re-muxing, as Grabbit does when it merges video and audio, rewrites the container's own tags but
-keeps each stream's handler name and the encoder strings, so a downloaded copy still shows where it came from."""
+keeps each stream's handler name and encoder tag, and the encoder strings, so a downloaded copy still shows where it came from."""
 import re
 import subprocess
 
