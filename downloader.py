@@ -436,6 +436,12 @@ def check_window():
 
     def probe():
         result["ready"] = app._ready.wait(60)
+        # ready()'s answer must reach the page (it shows the folder) before the window goes: destroying it first strands
+        # pywebview's reply thread, and on macOS the exit then waits for that thread forever
+        for _ in range(100):
+            if window.evaluate_js('document.getElementById("folder").textContent'):
+                break
+            time.sleep(0.1)
         result["fonts"] = window.evaluate_js(
             '[...document.fonts].filter(f => f.family.includes("Kantumruy") && f.status === "loaded").length')
         window.destroy()
