@@ -98,12 +98,13 @@ def encoding(text):
     if fps and float(fps[1]) > 0 and len(keys) > 1:  # the typical gap, to the half second
         gaps = sorted(b - a for a, b in zip(keys, keys[1:]))
         settings["keyframe_interval"] = round(gaps[len(gaps) // 2] / float(fps[1]) * 2) / 2
+    timed = [pts for _, pts in packets if pts is not None]  # raw .h264 and AVI have none: unknown, not 0
     run, top, longest = 0, float("-inf"), 0  # the longest run of frames shown before one already decoded (B-frames)
-    for _, pts in packets:
-        if pts is not None:
-            run = run + 1 if pts < top else 0
-            top, longest = max(top, pts), max(longest, run)
-    settings["reordered_run"] = longest
+    for pts in timed:
+        run = run + 1 if pts < top else 0
+        top, longest = max(top, pts), max(longest, run)
+    if timed:
+        settings["reordered_run"] = longest
     return settings
 
 

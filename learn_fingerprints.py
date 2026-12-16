@@ -44,11 +44,10 @@ def table(samples):
     return dict(fields), [[platform, s["codec"], [s.get(k) for k in fields[s["codec"]]]] for platform, _, _, s in samples]
 
 
-def check(samples):
+def check(samples, fields, signatures):
     """Leave one video out: prints, per true source, what match() said for its files."""
-    fields, signatures = table(samples)
     outcomes = defaultdict(Counter)
-    for i, (platform, video, path, settings) in enumerate(samples):
+    for platform, video, path, settings in samples:
         others = [sig for sig, (p, v, _, _) in zip(signatures, samples) if (p, v) != (platform, video)]
         got = provenance.match(settings, fields, others)
         outcomes[platform or "negative"]["right" if got and got[0] == platform else got[0] if got else "no match"] += 1
@@ -61,8 +60,8 @@ def check(samples):
 def main(root):
     samples = read(root)
     print(f"{len(samples)} files with video headers")
-    check(samples)
     fields, signatures = table(samples)
+    check(samples, fields, signatures)
     unique = list({repr(sig): sig for sig in signatures}.values())  # samples with the same settings say the same
     rows = "\n".join(f"    {sig!r}," for sig in sorted(unique, key=repr))
     Path(__file__).with_name("fingerprints.py").write_text(

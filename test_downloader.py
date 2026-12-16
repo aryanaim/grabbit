@@ -94,6 +94,7 @@ assert re.findall(r'<option value="([^"]+)"', (Path(__file__).parent / "ui" / "i
 # Trace a video: ffmpeg's report (real ones, IDs changed) and the start of the file -> where the video has been
 import shutil
 import subprocess
+from fingerprints import FIELDS, SIGNATURES
 from provenance import encoding, match, parse_dump, report, trace
 tiktok = parse_dump("""Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 't.mp4':
   Metadata:
@@ -204,6 +205,9 @@ tricky = ["Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'Stream #0:0: Video: vp9 9 fp
           line("Packet: 400 bytes, corrupt, pts 2, dts 1, duration 1."), line("Packet: 400 bytes, pts 1, dts 2, duration 1.")]
 assert encoding("\n".join(tricky)) == {"codec": "h264", "Sequence Parameter Set.profile_idc": 100,
                                        "Sequence Parameter Set.frame_mbs_only_flag": 1, "reordered_run": 1}
+assert "reordered_run" not in encoding("\n".join(tricky[:-2]))  # no packet has a pts (raw .h264, AVI): unknown, not 0
+# the shipped table: every sample has one value per setting compared (zip in match() would cut a short row silently)
+assert all(len(values) == len(FIELDS[codec]) for _, codec, values in SIGNATURES) and SIGNATURES
 fields = {"h264": ["a", "b", "c", "d"]}
 signatures = [["YouTube", "h264", [1, 2, 3, 4]], ["X (Twitter)", "h264", [1, 2, 5, 6]], [None, "h264", [1, 9, 9, 9]]]
 assert match({"codec": "h264", "a": 1, "b": 2, "c": 3, "d": 4}, fields, signatures) == ("YouTube", "h264", 4, 4)
