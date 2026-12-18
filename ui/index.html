@@ -238,7 +238,7 @@ const name = path => path.split(/[\\/]/).filter(Boolean).pop() || path;
 const FIXES = {grab: "Grab from browser", cookies: "Choose cookies.txt", folder: "Choose folder"};  // an error's way out
 let busy = false, downloading = false, saved = false, tracing = false;
 let shown = 0;  // the progress line's scale
-let folder = "", fix = "", said = "";
+let folder = "", fix = "", said = "", started = "";  // started: the link the last download or grab was given
 
 // macOS WebKit skips buttons on Tab unless Full Keyboard Access is on; an explicit tabindex keeps them reachable
 for (const b of document.querySelectorAll("button")) b.tabIndex = 0;
@@ -263,7 +263,8 @@ window.ui = {
       $("fix").hidden = !fix;
       $("help").hidden = fix !== "cookies";
       $("alt").hidden = fix === "grab";  // the error's own button says it
-      saved = !!s.saved;  // only a finished download comes with saved: true
+      // only a finished download comes with saved: true; a link pasted while it ran is the next one to download
+      saved = !!s.saved && $("url").value === started;
       announce(s.error ? `${head} ${detail}` : head);
     }
     if ("pct" in s) {
@@ -305,7 +306,8 @@ function refresh() {
   const finishing = downloading && shown >= 1;
   $("cancel").hidden = !downloading || finishing;
   if (!downloading) { $("cancel").textContent = "Cancel"; $("cancel").disabled = false; }
-  document.body.classList.toggle("working", tracing || (busy && !downloading) || finishing);
+  // no percentage yet (yt-dlp still reading the page, or a stream that never says its size): the line sweeps instead
+  document.body.classList.toggle("working", tracing || (busy && !downloading) || finishing || (downloading && shown === 0));
 }
 
 // the Download / Show in folder label fades in when it changes instead of snapping
@@ -334,8 +336,8 @@ function copyText(text) {
   area.remove();
 }
 
-const start = () => call("download", $("url").value, $("referer").value);
-const grab = () => call("grab", $("url").value);
+const start = () => call("download", started = $("url").value, $("referer").value);
+const grab = () => call("grab", started = $("url").value);
 
 function setOptions(open) {  // one panel at a time: a second one would open below the fold, out of sight
   $("options").hidden = !open;
@@ -349,7 +351,7 @@ $("cancel").onclick = () => { $("cancel").textContent = "Cancelling…"; $("canc
 $("grab").onclick = grab;
 $("fix").onclick = () => ({grab, cookies: () => call("pick_cookies"), folder: () => call("pick_folder")})[fix]?.();
 $("help").onclick = $("how").onclick = () => call("open_help");
-$("quality").onchange = () => { call("set_quality", $("quality").value); where(); };
+$("quality").onchange = () => { call("set_quality", $("quality").value); where(); saved = false; refresh(); };  // to get it again
 $("toggle").onclick = () => setOptions($("options").hidden);
 $("change").onclick = () => call("pick_folder");
 $("choose").onclick = () => call("pick_cookies");

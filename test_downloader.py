@@ -467,4 +467,44 @@ end = time.time() + 10
 while not app._window.destroyed and time.time() < end:
     time.sleep(0.02)
 assert app._window.destroyed and not part.exists() and sorted(out.iterdir()) == sorted(keep)
+
+# The window's button, in a real browser with Python stood in for: neither a second click nor Enter cancels the
+# download they start, and after Done it shows the file only while the field still has that download's link
+if browser := find_browser():
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=browser)
+        page = b.new_page()
+        page.goto((downloader.UI / "index.html").as_uri())
+        page.evaluate("""() => {  // records each call; like App.download, says busy a moment after the click
+          window.calls = [];
+          window.pywebview = {api: new Proxy({}, {get: (_, m) => (...a) => {
+            calls.push(m);
+            if (m === "download") setTimeout(() => ui.update({busy: true, downloading: true, pct: 0, status: "Starting…"}), 40);
+            return Promise.resolve(null);
+          }})};
+        }""")
+        presses = lambda: page.evaluate("calls.filter(c => c === 'download' || c === 'cancel')")
+        working = lambda: page.evaluate("document.body.classList.contains('working')")
+        done = "ui.update({pct: 100, status: 'Saved: V.mp4', saved: true}); ui.update({busy: false})"
+        page.fill("#url", "https://site.example/v/1")
+        page.click("#action")
+        page.wait_for_timeout(150)
+        page.click("#action", force=True)  # a slow double-click's second click, on the now busy button
+        page.press("#url", "Enter")
+        page.wait_for_timeout(100)
+        assert presses() == ["download"] and working()  # no percentage yet: the line sweeps
+        page.evaluate("ui.update({pct: 30, status: 'V\\nVideo · 30.0%'})")
+        assert not working()
+        page.fill("#url", "https://site.example/v/2")  # the next link, pasted while the first downloads
+        page.evaluate(done)
+        assert page.text_content("#action") == "Download"
+        page.click("#action")  # downloads v/2
+        page.wait_for_timeout(100)
+        page.evaluate(done)
+        assert presses() == ["download", "download"] and page.text_content("#action") == "Show in folder"
+        page.click("#toggle")
+        page.select_option("#quality", "720")  # to get the same video again
+        assert page.text_content("#action") == "Download"
+        b.close()
 print("OK")
