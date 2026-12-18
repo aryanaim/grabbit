@@ -126,6 +126,14 @@ def match(settings, fields=FIELDS, signatures=SIGNATURES):
     return None
 
 
+def degrees(iso6709):
+    """'+48.8584+002.2945+035.000/' (ISO 6709, decimal degrees) -> '48.8584° N, 2.2945° E'; any other form as written."""
+    if not (m := re.match(r"([+-]\d+\.\d+)([+-]\d+\.\d+)", iso6709)):
+        return iso6709
+    lat, lon = float(m[1]), float(m[2])
+    return f"{abs(lat):.4f}° {'NS'[lat < 0]}, {abs(lon):.4f}° {'EW'[lon < 0]}"
+
+
 def report(container, streams, data, own=None, settings=None):
     """[label, value] rows for the page, platforms first. data: the start of the file. own: the tracing ffmpeg's Lavf
     version. settings: what match() found for the encoder settings."""
@@ -155,10 +163,10 @@ def report(container, streams, data, own=None, settings=None):
         rows.append(["Device", f"{make} {tag('com.apple.quicktime.model', '')}".strip() + (f", software {sw}" if sw else "")])
     elif android := tag("com.android.version"):
         rows.append(["Device", f"Android {android}"])
-    if recorded := tag("com.apple.quicktime.creationdate"):
-        rows.append(["Recorded", recorded])
+    if recorded := tag("com.apple.quicktime.creationdate"):  # 2026-03-01T11:00:00+0100 -> 2026-03-01 11:00:00 UTC+01:00
+        rows.append(["Recorded", re.sub(r"T(\d\d:\d\d:\d\d)([+-]\d\d):?(\d\d)$", r" \1 UTC\2:\3", recorded)])
     if where := tag("com.apple.quicktime.location.ISO6709") or tag("location"):
-        rows.append(["Location", f"{where} (the GPS position it was recorded at)"])
+        rows.append(["Location", f"{degrees(where)} (the GPS position it was recorded at)"])
     if video := next((s for s in streams if s["codec"].startswith("Video:")), None):
         codec = re.match(r"Video: (\w+)(?: \(([^)]*)\))?", video["codec"])
         size = re.search(r"\b\d{2,5}x\d{2,5}\b", video["codec"])

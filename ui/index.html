@@ -10,13 +10,15 @@
 @font-face { font-family: "Kantumruy Pro"; src: url("fonts/KantumruyPro-Regular.ttf") format("truetype"); font-weight: 400; }
 
 :root {
-  --bg: #fff; --text: #000; --gray: #666; --caption: #707070; --faint: #a3a3a3; --line: #e0e0e0;
-  --bar: #616161; --bar-text: #fff;
+  /* --line divides rows; --field outlines the fields, which need 3:1 against the page */
+  --bg: #fff; --text: #000; --gray: #666; --caption: #707070; --faint: #a3a3a3; --line: #e0e0e0; --field: #8a8a8a;
+  --bar: #616161; --bar-text: #fff; --bar-edge: #616161;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   color-scheme: light dark;  /* the dropdown's own list follows dark mode too */
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #0a0a0a; --text: #fff; --gray: #a3a3a3; --caption: #8c8c8c; --faint: #525252; --line: #2a2a2a; --bar: #1f1f1f; }
+  :root { --bg: #0a0a0a; --text: #fff; --gray: #a3a3a3; --caption: #8c8c8c; --faint: #525252; --line: #2a2a2a; --field: #6b6b6b;
+          --bar: #2e2e2e; --bar-edge: #4a4a4a; }
 }
 
 * { box-sizing: border-box; margin: 0; }
@@ -27,37 +29,54 @@ body {
   color: var(--text); background: var(--bg);
   user-select: none; -webkit-font-smoothing: antialiased; cursor: default;
 }
+::selection { background: var(--text); color: var(--bg); }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 button:disabled { cursor: default; }
+/* one focus mark everywhere: a 1px line in the text color; the fields darken their own border instead */
+:focus-visible { outline: 1px solid var(--text); outline-offset: 3px; }
+input:focus-visible, select:focus-visible { outline: none; }
 input {
   width: 100%; height: 36px; padding: 0 12px;
   font: inherit; font-size: 13px; color: var(--text); background: var(--bg);
-  border: 1px solid var(--line); border-radius: 0; outline: none; user-select: text;
+  border: 1px solid var(--field); border-radius: 0; outline: none; user-select: text;
   transition: border-color .2s;
 }
-input:focus, select:focus { border-color: var(--gray); }
-input::placeholder { color: var(--faint); }
+input:focus, select:focus { border-color: var(--text); }
+input::placeholder { color: var(--caption); }
+input:disabled, select:disabled { opacity: .5; }
 [hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .caption, .link { font-size: 11px; line-height: 1.4; letter-spacing: .12em; text-transform: uppercase; color: var(--caption); }
 .link { padding: 4px 2px; transition: color .2s ease, transform .12s var(--ease-out); }
 .link:hover { color: var(--text); }
 .link:disabled { color: var(--faint); }
+.link.strong { color: var(--text); text-decoration: underline 1px transparent; text-underline-offset: 3px; transition: text-decoration-color .2s ease, transform .12s var(--ease-out); }
+.link.strong:hover:not(:disabled) { text-decoration-color: currentColor; }
+.link.strong:disabled { color: var(--faint); }
 
-main { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 28px 32px 20px; overflow: auto; }
+main {
+  flex: 1; display: flex; flex-direction: column; align-items: center; padding: 28px 32px 20px; overflow: auto;
+  scrollbar-width: thin; scrollbar-color: var(--faint) transparent; scrollbar-gutter: stable both-edges;
+  mask-image: linear-gradient(to top, transparent, #000 20px);  /* rows scrolled under the bar fade: there's more below */
+}
 main > * { flex-shrink: 0; }  /* a short window scrolls instead of squashing the fields */
-h1 { font-size: 16px; font-weight: 300; line-height: 1.2; letter-spacing: .08em; text-transform: uppercase; color: var(--gray); }
-header { text-align: center; margin-bottom: 20px; }
-header .caption { margin-top: 4px; }
-#update { position: fixed; top: 12px; right: 16px; color: var(--text); }
-nav { display: flex; gap: 24px; margin-top: 10px; }
+h1 { font-size: 16px; font-weight: 300; line-height: 1.2; letter-spacing: .08em; text-transform: uppercase; color: var(--text); }
+header { display: grid; justify-items: center; gap: 2px; margin-bottom: 20px; }
+#alt { margin-top: 8px; }
+nav { display: flex; gap: 24px; margin-top: 20px; }
 
-#statusrow { width: 100%; display: flex; gap: 16px; align-items: flex-start; margin-top: 20px; }
-#status { flex: 1; font-size: 12px; line-height: 1.6; color: var(--gray); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; transition: color .2s ease; }
-body.error #status { color: var(--text); }
+#statusrow { width: 100%; display: grid; gap: 4px; margin-top: 16px; user-select: text; }
+#status, #detail { font-size: 12px; line-height: 1.6; color: var(--gray); white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; }
+#statusrow.headline #status { font-size: 14px; line-height: 1.4; color: var(--text); }
+#error { font-size: 11px; line-height: 1.5; color: var(--caption); white-space: pre-wrap; overflow-wrap: anywhere; }
+body.error #statusrow { padding: 14px 16px; border: 1px solid var(--text); }
+body.error #detail { color: var(--text); }
+#next { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 2px 0 2px -2px; user-select: none; }  /* -2px: the links' padding */
+#next:not(:has(> :not([hidden]))) { display: none; }
 
 #options, #traced { width: 100%; margin-top: 20px; border-bottom: 1px solid var(--line); }
-.row { display: grid; grid-template-columns: 80px 1fr auto; gap: 12px; align-items: center; min-height: 44px; border-top: 1px solid var(--line); }
+.row { display: grid; grid-template-columns: 92px 1fr auto; gap: 12px; align-items: center; min-height: 44px; border-top: 1px solid var(--line); }
 .row .value { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row input { grid-column: 2 / 4; height: 30px; font-size: 12px; }
 /* a plain select keeps the keyboard and the system's list; only the box and its arrow are drawn here */
@@ -69,69 +88,91 @@ body.error #status { color: var(--text); }
 select {
   width: 100%; height: 30px; padding: 0 32px 0 12px; appearance: none;
   font: inherit; font-size: 12px; color: var(--text); background: var(--bg);
-  border: 1px solid var(--line); border-radius: 0; outline: none; cursor: pointer; transition: border-color .2s;
+  border: 1px solid var(--field); border-radius: 0; outline: none; cursor: pointer; transition: border-color .2s;
 }
 .row .actions { display: flex; gap: 16px; }
 /* a traced video's findings: long values wrap, and can be selected and copied */
 .row .text { grid-column: 2 / 4; padding: 12px 0; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.row .lead { display: block; font-size: 14px; line-height: 1.4; }
+.row .sub { display: block; color: var(--gray); }
+.note { padding: 12px 0; border-top: 1px solid var(--line); font-size: 11px; color: var(--caption); }
 
 footer {
-  position: relative; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
-  padding: 12px 20px; background: var(--bar); color: var(--bar-text);
+  position: relative; display: flex; align-items: stretch; gap: 16px; padding-left: 20px; overflow: hidden;
+  background: var(--bar); color: var(--bar-text); border-top: 1px solid var(--bar-edge);
 }
-footer .caption { color: var(--bar-text); }
-#progress { position: absolute; top: 0; left: 0; width: 100%; height: 2px; background: var(--text); transform: scaleX(0); transform-origin: left; transition: transform .25s linear; }
-#pct { font-size: 14px; line-height: 1; }
-#action { justify-self: end; font-size: 14px; line-height: 1; letter-spacing: .1em; text-transform: uppercase; transition: opacity .2s ease, transform .12s var(--ease-out); }
-#action:hover:not(:disabled) { opacity: .75; }
+#where { flex: 1; align-self: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bar-text); }
+/* the bar's one action: a solid block the bar's full height, so the whole of it is the target */
+#action {
+  min-width: 160px; min-height: 48px; padding: 0 28px; background: var(--text); color: var(--bg);
+  font-size: 14px; line-height: 1; letter-spacing: .1em; text-transform: uppercase;
+  transition: opacity .2s ease;
+}
+#action:focus-visible { outline-color: var(--bg); outline-offset: -6px; }
+#action:hover:not(:disabled) { opacity: .85; }
+#action:active:not(:disabled) { opacity: .7; }
 #action:disabled { opacity: .45; }
+#progress, #working { position: absolute; top: 0; left: 0; height: 2px; background: var(--text); pointer-events: none; }
+#progress { width: 100%; transform: scaleX(0); transform-origin: left; transition: transform .25s linear, opacity .2s ease; }
+#working { width: 30%; opacity: 0; }
+/* grabbing, tracing and the final merge have no percentage: a short segment sweeps along the bar instead */
+body.working #progress { opacity: 0; }
+body.working #working { opacity: 1; animation: sweep 1.4s cubic-bezier(.65, 0, .35, 1) infinite; }
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(334%); } }
+@media (max-width: 360px) { #where { visibility: hidden; } }  /* 200% zoom: the button keeps its room */
+@media (max-height: 300px) {  /* zoomed in: the window's own title bar names the app, the status gets the room */
+  main { padding-top: 16px; }
+  h1 { display: none; }
+  header { margin-bottom: 0; }
+  header:has(#update:not([hidden])) { margin-bottom: 12px; }
+}
 
-#menu { position: fixed; z-index: 10; min-width: 120px; background: var(--bg); border: 1px solid var(--line); }
+#menu { position: fixed; z-index: 10; min-width: 120px; background: var(--bg); border: 1px solid var(--field); }
 #menu button { display: block; width: 100%; padding: 8px 12px; text-align: left; }
-#menu button:hover { background: var(--line); }
+#menu button:hover:not(:disabled) { background: var(--line); }
 
 /* Motion. Transitions, not keyframes: they pick up from where they are, so quick repeat clicks and the
    10-a-second progress updates never restart. allow-discrete keeps a hidden element on screen while it fades
    out; engines without it drop that declaration and keep the plain one above, so things just appear. */
-#copy, #show, #clear, #update { transition: color .2s ease, opacity .2s var(--ease-out), transform .12s var(--ease-out), display .2s allow-discrete; }
+#copy, #cancel, #fix, #help, #clear, #update { transition: color .2s ease, opacity .2s var(--ease-out), transform .12s var(--ease-out), display .2s allow-discrete; }
 #options, #traced { transition: opacity .2s var(--ease-out), transform .2s var(--ease-out), display .2s allow-discrete; }
-#copy[hidden], #show[hidden], #clear[hidden], #update[hidden], #options[hidden], #traced[hidden] { opacity: 0; }
-@starting-style { #copy, #show, #clear, #update, #options, #traced { opacity: 0; } }
+#copy[hidden], #cancel[hidden], #fix[hidden], #help[hidden], #clear[hidden], #update[hidden], #options[hidden], #traced[hidden] { opacity: 0; }
+@starting-style { #copy, #cancel, #fix, #help, #clear, #update, #options, #traced { opacity: 0; } }
 @media (prefers-reduced-motion: no-preference) {  /* reduced motion keeps the fades and drops the movement */
   #options[hidden], #traced[hidden] { transform: translateY(-8px); }
   @starting-style { #options, #traced { transform: translateY(-8px); } }
-  button:active:not(:disabled) { transform: scale(.97); }
+  button:not(#action):active:not(:disabled) { transform: scale(.97); }
+}
+@media (prefers-reduced-motion: reduce) {  /* the busy line breathes in place instead of sweeping */
+  body.working #working { width: 100%; animation: breathe 1.6s ease-in-out infinite alternate; }
+  @keyframes breathe { from { opacity: .25; } to { opacity: 1; } }
 }
 </style>
 </head>
 <body>
-<button id="update" class="link" hidden></button>
-
 <main>
   <header>
     <h1>Grabbit</h1>
-    <p class="caption">Paste a link, or grab it from the page in your browser</p>
+    <button id="update" class="link strong" hidden></button>
   </header>
-  <input id="url" type="text" placeholder="Paste a video link" spellcheck="false" autocomplete="off" autofocus>
+  <input id="url" type="text" aria-label="Video link" placeholder="Paste a video link" spellcheck="false" autocomplete="off" autofocus>
+  <p id="alt" class="caption">Link not working? <button id="grab" class="link strong">Grab from browser</button></p>
+  <section id="statusrow" aria-label="Status">
+    <p id="status">Ready</p>
+    <p id="detail" hidden></p>
+    <div id="next">
+      <button id="fix" class="link strong" hidden></button>
+      <button id="help" class="link" hidden>How?</button>
+      <button id="cancel" class="link" hidden>Cancel</button>
+      <button id="copy" class="link" hidden>Copy</button>
+    </div>
+    <p id="error" hidden></p>
+  </section>
   <nav>
-    <button id="grab" class="link">Grab from browser</button>
-    <button id="toggle" class="link">Show options</button>
+    <button id="toggle" class="link" aria-expanded="false" aria-controls="options">Show options</button>
     <button id="trace" class="link">Trace a video</button>
   </nav>
-  <div id="statusrow">
-    <p id="status">Ready</p>
-    <button id="copy" class="link" hidden>Copy</button>
-    <button id="show" class="link" hidden>Show in folder</button>
-  </div>
-  <section id="traced" hidden>
-    <div class="row">
-      <span class="caption">Traced</span>
-      <span id="tracefile" class="value"></span>
-      <div class="actions"><button id="untrace" class="link">Close</button></div>
-    </div>
-    <div id="findings"></div>
-  </section>
-  <section id="options" hidden>
+  <section id="options" aria-label="Options" hidden>
     <div class="row">
       <span class="caption">Save to</span>
       <span id="folder" class="value"></span>
@@ -156,149 +197,273 @@ footer .caption { color: var(--bar-text); }
       <span class="caption">Cookies</span>
       <span id="cookies" class="value">None</span>
       <div class="actions">
+        <button id="how" class="link">How?</button>
         <button id="choose" class="link">Choose</button>
         <button id="clear" class="link" hidden>Clear</button>
       </div>
     </div>
     <div class="row">
-      <span class="caption">Referer</span>
+      <label for="referer" class="caption">Video page</label>
       <input id="referer" type="text" placeholder="Page the video plays on (optional)" spellcheck="false" autocomplete="off">
     </div>
+  </section>
+  <section id="traced" aria-label="Trace" hidden>
+    <div class="row">
+      <span class="caption">Traced</span>
+      <span id="tracefile" class="value"></span>
+      <div class="actions"><button id="untrace" class="link">Close</button></div>
+    </div>
+    <div id="findings"></div>
   </section>
 </main>
 
 <footer>
-  <div id="progress"></div>
-  <span id="pct">0%</span>
+  <div id="progress" role="progressbar" aria-label="Download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+  <div id="working"></div>
   <span id="where" class="caption"></span>
   <button id="action">Download</button>
 </footer>
 
-<div id="menu" class="link" hidden><button id="paste" class="link">Paste</button></div>
+<p id="announce" class="sr" aria-live="polite"></p>
+<div id="menu" hidden>
+  <button id="mcopy" class="link">Copy</button>
+  <button id="paste" class="link">Paste</button>
+  <button id="mall" class="link">Select all</button>
+</div>
 
 <script>
 const $ = id => document.getElementById(id);
 const api = () => window.pywebview.api;
 const name = path => path.split(/[\\/]/).filter(Boolean).pop() || path;
-let downloading = false;
+const FIXES = {grab: "Grab from browser", cookies: "Choose cookies.txt", folder: "Choose folder"};  // an error's way out
+let busy = false, downloading = false, saved = false, tracing = false;
 let shown = 0;  // the progress line's scale
+let folder = "", fix = "", said = "";
 
-// Python pushes state here (downloader.py App._ui); any subset of these keys
+// macOS WebKit skips buttons on Tab unless Full Keyboard Access is on; an explicit tabindex keeps them reachable
+for (const b of document.querySelectorAll("button")) b.tabIndex = 0;
+
+// Python pushes state here (downloader.py App._ui); any subset of these keys. A status is the whole message:
+// its first line leads, the rest is detail; error (the raw text) and fix (the button that helps) come with failures
 window.ui = {
   update(s) {
     if ("status" in s) {
-      $("status").textContent = s.status;
-      const error = /^(Failed|Grab failed)/.test(s.status);
-      document.body.classList.toggle("error", error);
-      $("copy").hidden = !error;
-      $("show").hidden = !s.saved;  // only "Done" comes with saved: true
+      const [head, ...rest] = s.status.split("\n");
+      const detail = rest.join("\n");
+      $("status").textContent = head;
+      $("detail").textContent = detail;
+      $("detail").hidden = !detail;
+      $("error").textContent = s.error || "";
+      $("error").hidden = !s.error;
+      document.body.classList.toggle("error", !!s.error);
+      $("statusrow").classList.toggle("headline", !!(detail || s.error));
+      $("copy").hidden = !s.error;
+      fix = FIXES[s.fix] ? s.fix : "";
+      $("fix").textContent = FIXES[fix] || "";
+      $("fix").hidden = !fix;
+      $("help").hidden = fix !== "cookies";
+      $("alt").hidden = fix === "grab";  // the error's own button says it
+      saved = !!s.saved;  // only a finished download comes with saved: true
+      announce(s.error ? `${head} ${detail}` : head);
     }
     if ("pct" in s) {
-      $("pct").textContent = Math.round(s.pct) + "%";
       const scale = s.pct / 100;
       // a reset (next download, Failed, Cancelled, the audio after the video) drops to near 0 and jumps, so it never looks
       // undone; the small dips of a guessed size (HLS) still slide
       $("progress").style.transition = scale < shown / 2 ? "none" : "";
       $("progress").style.transform = `scaleX(${shown = scale})`;
+      $("progress").setAttribute("aria-valuenow", Math.round(s.pct));
     }
     if ("busy" in s) {
-      $("grab").disabled = s.busy;
-      $("action").disabled = s.busy;  // grabbing: nothing to cancel yet
-      if (!s.busy) { downloading = false; label("Download"); }
+      busy = s.busy;
+      if (!busy) downloading = false;
+      // what a download was started with stays put until it ends: the footer never names a folder it isn't saving to
+      for (const id of ["grab", "fix", "change", "quality", "choose", "clear", "referer"]) $(id).disabled = busy;
     }
-    if (s.downloading) { downloading = true; label("Cancel"); $("action").disabled = false; }
-    if ("folder" in s) { $("folder").textContent = s.folder; $("where").textContent = "Saving to " + name(s.folder); }
+    if (s.downloading) downloading = true;
+    if ("folder" in s) { $("folder").textContent = folder = s.folder; where(); }
     if ("cookies" in s) {
       const none = s.cookies === "none";
-      $("cookies").textContent = none ? "None" : name(s.cookies);
-      $("clear").hidden = none;
+      $("cookies").textContent = none ? "None" : s.cookies === "browser" ? "From the browser window" : name(s.cookies);
+      $("clear").hidden = none || s.cookies === "browser";
     }
-    if ("url" in s) $("url").value = s.url;
     if ("referer" in s) $("referer").value = s.referer;
     if ("update" in s) { $("update").textContent = "Update available: " + s.update; $("update").hidden = false; }
+    refresh();
   },
 };
 
 // a JS -> Python call that failed must show up, never vanish
 const call = (method, ...args) =>
-  api()[method](...args).catch(e => ui.update({status: "Failed: unexpected error: " + (e.message || e)}));
+  api()[method](...args).catch(e => ui.update({status: "Something went wrong.", error: "Unexpected error: " + (e.message || e)}));
 
-// the Download / Cancel / Cancelling label fades in when it changes instead of snapping
+// the footer's button never cancels: it downloads, or after a download shows the file until the link changes.
+// Cancel sits with the progress text instead, and goes once the merge starts, which it can't interrupt
+function refresh() {
+  label(saved && !busy ? "Show in folder" : "Download");
+  $("action").disabled = busy;
+  const finishing = downloading && shown >= 1;
+  $("cancel").hidden = !downloading || finishing;
+  if (!downloading) { $("cancel").textContent = "Cancel"; $("cancel").disabled = false; }
+  document.body.classList.toggle("working", tracing || (busy && !downloading) || finishing);
+}
+
+// the Download / Show in folder label fades in when it changes instead of snapping
 function label(text) {
   const action = $("action");
   if (action.textContent === text) return;
   action.textContent = text;
-  // only a start keyframe: it fades up to whatever opacity the button has (dimmed while Cancelling); same curve as --ease-out
+  // only a start keyframe: it fades up to whatever opacity the button has; same curve as --ease-out
   action.animate([{opacity: 0, offset: 0}], {duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)"});
 }
 
-function act() {
-  if (downloading) {
-    label("Cancelling");
-    $("action").disabled = true;
-    call("cancel");
-  } else if (!$("action").disabled) {
-    call("download", $("url").value, $("referer").value);
-  }
+function where() {
+  const quality = $("quality");  // a quality other than the best is said here, so it never surprises
+  $("where").textContent = "Saving to " + name(folder) + (quality.value === "best" ? "" : " · " + quality.selectedOptions[0].text);
 }
 
-$("action").onclick = act;
-$("grab").onclick = () => call("grab", $("url").value);
-$("quality").onchange = () => call("set_quality", $("quality").value);
-$("show").onclick = () => call("show_file");
-$("toggle").onclick = () => {
-  $("options").hidden = !$("options").hidden;
-  $("toggle").textContent = $("options").hidden ? "Show options" : "Hide options";
-};
-$("change").onclick = () => call("pick_folder");
-$("choose").onclick = () => call("pick_cookies");
-$("clear").onclick = () => call("clear_cookies");
-$("update").onclick = () => call("open_releases");
-// Trace a video: Python picks the file and reads it; the findings come from the file, so only ever as text
-$("trace").onclick = async () => {
-  const r = await call("trace");
-  if (!r) return;  // dialog cancelled, or it failed and the status says why
-  const cell = (className, textContent) => Object.assign(document.createElement("span"), {className, textContent});
-  $("tracefile").textContent = r.file;
-  $("findings").replaceChildren(...r.rows.map(([label, value]) => {
-    const row = Object.assign(document.createElement("div"), {className: "row"});
-    row.append(cell("caption", label), cell("text", value));
-    return row;
-  }));
-  $("traced").hidden = false;
-};
-$("untrace").onclick = () => { $("traced").hidden = true; };
-$("copy").onclick = () => {
-  const area = Object.assign(document.createElement("textarea"), {value: $("status").textContent});
+function announce(text) {  // screen readers hear each new message once, not every progress tick
+  if (text !== said) $("announce").textContent = said = text;
+}
+
+function copyText(text) {
+  const area = Object.assign(document.createElement("textarea"), {value: text});
   document.body.append(area);
   area.select();
   document.execCommand("copy");
   area.remove();
-};
-for (const id of ["url", "referer"]) {
-  $(id).addEventListener("keydown", e => { if (e.key === "Enter") act(); });
 }
 
-// right-click Paste on the two fields: pywebview turns the web view's own menu off, and a page
-// can't read the clipboard without a prompt, so Python reads it
-let target = null;
+const start = () => call("download", $("url").value, $("referer").value);
+const grab = () => call("grab", $("url").value);
+
+function setOptions(open) {  // one panel at a time: a second one would open below the fold, out of sight
+  $("options").hidden = !open;
+  $("toggle").textContent = open ? "Hide options" : "Show options";
+  $("toggle").setAttribute("aria-expanded", open);
+  if (open) { $("traced").hidden = true; $("options").scrollIntoView({block: "nearest"}); }
+}
+
+$("action").onclick = () => { if (!busy) saved ? call("show_file") : start(); };
+$("cancel").onclick = () => { $("cancel").textContent = "Cancelling…"; $("cancel").disabled = true; call("cancel"); };
+$("grab").onclick = grab;
+$("fix").onclick = () => ({grab, cookies: () => call("pick_cookies"), folder: () => call("pick_folder")})[fix]?.();
+$("help").onclick = $("how").onclick = () => call("open_help");
+$("quality").onchange = () => { call("set_quality", $("quality").value); where(); };
+$("toggle").onclick = () => setOptions($("options").hidden);
+$("change").onclick = () => call("pick_folder");
+$("choose").onclick = () => call("pick_cookies");
+$("clear").onclick = () => call("clear_cookies");
+$("update").onclick = () => call("open_releases");
+$("copy").onclick = () => {
+  copyText([$("status"), $("detail"), $("error")].map(p => p.textContent).filter(Boolean).join("\n"));
+  $("copy").textContent = "Copied";
+  setTimeout(() => { $("copy").textContent = "Copy"; }, 1500);
+};
+$("url").addEventListener("input", () => { saved = false; refresh(); });
+for (const id of ["url", "referer"]) {
+  $(id).addEventListener("keydown", e => { if (e.key === "Enter" && !busy) start(); });  // Enter only ever starts
+}
+
+// Trace a video: Python picks the file and reads it; the findings come from the file, so only ever as text
+const PRIMARY = ["Seen on", "Device", "Recorded", "Location", "AI label"];  // the rest are encoder details
+const span = (className, textContent = "") => Object.assign(document.createElement("span"), {className, textContent});
+function row(label, ...cells) {
+  const r = Object.assign(document.createElement("div"), {className: "row"});
+  r.append(span("caption", label), ...cells);
+  return r;
+}
+function finding([label, value]) {
+  const text = span("text");
+  const [platform, evidence] = value.split(/: (.*)/s);
+  if (label === "Seen on" && evidence) text.append(span("lead", platform), span("sub", evidence));  // "X (Twitter): its …"
+  else text.textContent = value;
+  return row(label, text);
+}
+$("trace").onclick = async () => {
+  tracing = true;
+  refresh();
+  const r = await call("trace");
+  tracing = false;
+  refresh();
+  if (!r) return;  // dialog cancelled, or it failed and the status says why
+  const main = r.rows.filter(([l]) => PRIMARY.includes(l)), more = r.rows.filter(([l]) => !PRIMARY.includes(l));
+  const found = r.rows.some(([l, v]) => l === "Seen on" && !v.startsWith("No platform"));
+  const parts = main.map(finding);
+  if (more.length) {
+    const rest = Object.assign(document.createElement("div"), {hidden: true});
+    rest.append(...more.map(finding));
+    const show = Object.assign(document.createElement("button"), {className: "link", textContent: "Show", tabIndex: 0});
+    show.onclick = () => { rest.hidden = !rest.hidden; show.textContent = rest.hidden ? "Show" : "Hide"; };
+    const actions = Object.assign(document.createElement("div"), {className: "actions"});
+    actions.append(show);
+    parts.push(row("Details", span("value", more.map(([l]) => l).filter((l, i, a) => a.indexOf(l) === i).join(", ")), actions), rest);
+  }
+  // the README's own caveats: what a platform match means, and what no match doesn't
+  parts.push(Object.assign(document.createElement("p"), {className: "note", textContent: found
+    ? "This names the last platform that encoded the video, which isn't always where it started."
+    : "No trace doesn't prove a video is original."}));
+  $("tracefile").textContent = r.file;
+  $("findings").replaceChildren(...parts);
+  setOptions(false);
+  $("traced").hidden = false;
+  $("traced").scrollIntoView({block: "nearest"});
+};
+$("untrace").onclick = () => { $("traced").hidden = true; $("trace").focus(); };
+
+// Escape closes the menu, else the open panel, and puts focus back on what opened it
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (!$("menu").hidden) $("menu").hidden = true;
+  else if (!$("traced").hidden) $("untrace").click();
+  else if (!$("options").hidden) { setOptions(false); $("toggle").focus(); }
+});
+
+// right-click Copy / Paste / Select all on the fields and the status and trace text: pywebview turns the web view's
+// own menu off, and a page can't read the clipboard without a prompt, so Python reads it
+let target = null, picked = "";
 document.addEventListener("contextmenu", e => {
   e.preventDefault();
-  target = e.target.tagName === "INPUT" ? e.target : null;
+  const field = e.target.closest("input"), text = e.target.closest("#statusrow, #findings");
+  target = field || text;
   $("menu").hidden = !target;
-  if (target) Object.assign($("menu").style, {left: e.clientX + "px", top: e.clientY + "px"});
+  if (!target) return;
+  picked = field ? field.value.slice(field.selectionStart, field.selectionEnd) : String(getSelection());
+  $("mcopy").disabled = !picked;
+  $("paste").hidden = !field;
+  const menu = $("menu");  // kept inside the window
+  Object.assign(menu.style, {left: Math.min(e.clientX, innerWidth - menu.offsetWidth - 4) + "px",
+                             top: Math.min(e.clientY, innerHeight - menu.offsetHeight - 4) + "px"});
 });
 document.addEventListener("click", () => { $("menu").hidden = true; });
-document.addEventListener("keydown", e => { if (e.key === "Escape") $("menu").hidden = true; });
+$("mcopy").onclick = () => copyText(picked);
+$("mall").onclick = () => {
+  if (target.tagName === "INPUT") { target.focus(); target.select(); }
+  else getSelection().selectAllChildren(target);
+};
 $("paste").onclick = async () => {
   const text = (await call("clipboard")) || "";
-  if (target) { target.value = text.trim(); target.focus(); }
+  if (target) { target.value = text.trim(); target.focus(); target.dispatchEvent(new Event("input")); }
 };
+
+// a link copied in the browser is offered when the window comes up: filled in and selected, never started,
+// so typing or pasting replaces it. Each copied link is offered once, so a cleared field stays clear
+let offered = "";
+async function offer() {
+  if (!window.pywebview || $("url").value || busy) return;
+  const text = ((await api().clipboard().catch(() => "")) || "").trim();
+  if (/^https?:\/\/\S+$/.test(text) && text !== offered && !$("url").value) {
+    $("url").value = offered = text;
+    $("url").select();
+  }
+}
+window.addEventListener("focus", offer);
 
 window.addEventListener("pywebviewready", async () => {
   await document.fonts.ready;  // so the smoke test sees the bundled font loaded
   const s = await call("ready");
-  if (s) { ui.update({folder: s.folder}); $("quality").value = s.quality; }
+  if (s) { $("quality").value = s.quality; ui.update({folder: s.folder}); }
+  offer();
 });
 </script>
 </body>

@@ -30,20 +30,22 @@ except ImportError:
 
 UI = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "ui"  # the window: ui/index.html, after silosilosilo.com
 
-HINTS = {  # any of these substrings in an error -> what the user should do
-    ("--cookies",): "This video needs you to be logged in. Export a cookies.txt from your browser and pick it under "
-                    "Show options > Cookies. Step by step: https://github.com/aryanaim/grabbit#videos-that-need-a-login",
-    ("Unsupported URL",): "No video found on this page (site not supported, or behind a bot check). "
-                          "Click 'Grab from browser' with the page URL, then play the video in the window that opens.",
-    ("HTTP Error 403",): "The site refused the download. Try 'Grab from browser', or set the Referer under Show options.",
-    ("HTTP Error 404",): "The video wasn't found. The link may have expired: copy it again from the page.",
-    ("DRM",): "This video is DRM-protected, so it can't be downloaded.",
-    ("Errno 28", "No space left"): "Your disk is full. Free up space or pick another folder under Show options > Save to.",
-    ("Errno 13", "Permission denied"): "Grabbit can't write to that folder. Pick another one under Show options > Save to.",
+HINTS = {  # any of these substrings in an error -> what the user should do, and the page's button that does it (or None)
+    ("--cookies",): ("This video needs you to be logged in. Export a cookies.txt from your browser and choose it.", "cookies"),
+    ("Unsupported URL",): ("No video found on this page: the site isn't supported, or it hides the video behind a bot check. "
+                           "Grab it from your browser instead, and play the video in the window that opens.", "grab"),
+    ("HTTP Error 403",): ("The site refused the download. Grab it from your browser, or set the video page under Show options.",
+                          "grab"),
+    ("HTTP Error 404",): ("The video wasn't found. The link may have expired: copy it again from the page.", None),
+    ("DRM",): ("This video is DRM-protected, so it can't be downloaded.", None),
+    ("Errno 28", "No space left"): ("Your disk is full. Free up space, or choose another folder.", "folder"),
+    ("Errno 13", "Permission denied"): ("Grabbit can't write to that folder. Choose another one.", "folder"),
     ("getaddrinfo", "Name or service not known", "nodename nor servname", "timed out"):
-        "Couldn't reach the site. Check your internet connection and try again.",
+        ("Couldn't reach the site. Check your internet connection and try again.", None),
 }
+TITLE = f"Grabbit {VERSION}".strip()  # the window's; a download puts its percentage in front
 RELEASES = "https://github.com/aryanaim/grabbit/releases/latest"
+HELP = "https://github.com/aryanaim/grabbit#videos-that-need-a-login"
 GRAB_COOKIES = Path(tempfile.gettempdir()) / "grabbit_cookies.txt"  # the grabbed site's login cookies: deleted after use
 # Save to and Quality, kept between launches: %APPDATA%\Grabbit on Windows, ~/Library/Application Support/Grabbit on macOS
 SETTINGS = Path(os.environ.get("APPDATA") or Path.home() / "Library" / "Application Support") / "Grabbit" / "settings.json"
@@ -231,18 +233,19 @@ class App:
 
     def download(self, url, referer=""):
         if not url.strip():
-            return self._ui(status="Paste a URL first.")
+            return self._ui(status="Paste a link first.")
         if self._busy.acquire(blocking=False):  # one at a time: Enter and the button can race
             self._referer = referer.strip()
             threading.Thread(target=self._work, args=(self._download, with_scheme(url.strip())), daemon=True).start()
 
     def grab(self, url):
         if not url.strip():
-            return self._ui(status="Paste the video page URL first.")
+            return self._ui(status="Paste the link of the video's page first.")
         if not find_browser():
             return self._ui(status="Grab from browser needs Brave or Google Chrome installed.")
         if self._busy.acquire(blocking=False):
-            self._ui(busy=True, status="A browser window is opening. Play the video there; it closes by itself once the stream is found.")
+            self._ui(busy=True, status="A browser window is opening.\nPlay the video there. The window closes by itself once "
+                                       "it finds the video; close it yourself to stop.")
             threading.Thread(target=self._work, args=(self._grab, with_scheme(url.strip())), daemon=True).start()
 
     def cancel(self):
@@ -286,11 +289,14 @@ class App:
         try:
             rows = provenance.trace(chosen[0], bundled_ffmpeg() or "ffmpeg")
         except (OSError, ValueError, subprocess.SubprocessError) as e:
-            return self._ui(status=f"Failed: couldn't trace {Path(chosen[0]).name}: {e}")
+            return self._ui(status=f"Couldn't trace {Path(chosen[0]).name}.", error=str(e))
         return {"file": Path(chosen[0]).name, "rows": rows}
 
     def open_releases(self):
         webbrowser.open(RELEASES)
+
+    def open_help(self):
+        webbrowser.open(HELP)
 
     def clipboard(self):
         """Text on the clipboard, for the right-click Paste: a web page can't read it without a permission prompt."""
@@ -332,10 +338,11 @@ class App:
         try:
             job(arg)
         except Exception as e:  # nothing may leave the window stuck busy
-            self._ui(status=f"Failed: unexpected error: {e!r}")
+            self._ui(status="Something went wrong.", error=f"Unexpected error: {e!r}")
         finally:
             self._downloading = False
             self._busy.release()
+            self._window.set_title(TITLE)
             self._ui(busy=False)
 
     def _grab(self, url):
@@ -344,9 +351,12 @@ class App:
             GRAB_COOKIES.write_text(cookies_txt(cookies), encoding="utf-8")
         except Exception as e:
             msg = (str(e).strip() or type(e).__name__).splitlines()[0]
-            return self._ui(status="Grab cancelled: the browser window was closed." if "has been closed" in msg else f"Grab failed: {msg}")
+            if "has been closed" in msg:
+                return self._ui(status="Grab cancelled: the browser window was closed.")
+            return self._ui(status="Couldn't grab the video from the browser.", error=msg)
         self._cookies, self._referer, self._user_agent = str(GRAB_COOKIES), referer, ua
-        self._ui(url=info["url"], referer=referer, cookies=self._cookies)
+        # the field keeps the page's link, which works again later; the stream's own link usually expires
+        self._ui(referer=referer, cookies="browser")
         self._download(info)
 
     def _check_cancel(self):  # worker thread
@@ -363,9 +373,13 @@ class App:
             total = d.get("total_bytes") or d.get("total_bytes_estimate")
             pct = 100 * d.get("downloaded_bytes", 0) / total if total else 0
             eta = f"  ETA {int(d['eta'])}s" if d.get("eta") else ""
-            self._ui(pct=pct, status=f"{Path(d.get('filename', '')).name}\n{pct:.1f}%  {(d.get('speed') or 0) / 1e6:.2f} MB/s{eta}")
-        elif d["status"] == "finished":
-            self._ui(pct=100, status="Merging with ffmpeg…")
+            info = d.get("info_dict") or {}  # the format being downloaded: video and audio come one after the other
+            part = "Audio · " if info.get("vcodec") == "none" else "Video · " if info.get("acodec") == "none" else ""
+            title = info.get("title") or Path(d.get("filename", "")).name
+            self._window.set_title(f"{pct:.0f}% · {TITLE}")
+            self._ui(pct=pct, status=f"{title}\n{part}{pct:.1f}%  {(d.get('speed') or 0) / 1e6:.2f} MB/s{eta}")
+        elif d["status"] == "finished":  # a part is done; the merge of video and audio, if any, follows
+            self._ui(pct=100, status="Finishing…")
 
     def _finished(self, path):  # yt-dlp's post hook: a video is complete, merged and converted
         self._partials.clear()  # its files must never be deleted by a later Cancel (playlists, channels)
@@ -391,12 +405,17 @@ class App:
                     ydl.process_ie_result(target, download=True)
                 else:
                     ydl.download([target])
-            self._ui(pct=100, status=f"Done. Saved to {folder}", saved=bool(self._last_file))
+            if self._last_file:
+                self._ui(pct=100, status=f"Saved: {Path(self._last_file).name}\nIn {folder}", saved=True)
+            else:  # nothing new finished: already downloaded, or skipped
+                self._ui(pct=100, status=f"Done. Saved to {folder}", saved=False)
         except yt_dlp.utils.DownloadCancelled:
             cancelled = True
         except Exception as e:
-            hint = "".join(f"\n{h}" for keys, h in HINTS.items() if any(k in str(e) for k in keys))
-            self._ui(pct=0, status=f"Failed: {e}{hint}")
+            found = [hint for keys, hint in HINTS.items() if any(k in str(e) for k in keys)]
+            error = re.sub(r"\s*Use --cookies.*", "", str(e).removeprefix("ERROR: "), flags=re.S)  # CLI advice: no such options here
+            self._ui(pct=0, status="".join(["Couldn't download this video."] + [f"\n{h}" for h, _ in found]), error=error,
+                     fix=next((fix for _, fix in found if fix), None))
         if cancelled:
             gc.collect()  # yt-dlp leaves the .part files open in the cancelled frames, and Windows won't delete open files
             # X.part, X.part-FragN, X.ytdl and finished-but-unmerged formats; the merged file has another name
@@ -452,7 +471,7 @@ def check_window():
 
 def main():
     app = App()
-    app._window = webview.create_window(f"Grabbit {VERSION}".strip(), str(UI / "index.html"), js_api=app,
+    app._window = webview.create_window(TITLE, str(UI / "index.html"), js_api=app,
                                         width=600, height=500, min_size=(480, 400))
     app._window.events.closing += app._closing
     webview.start()

@@ -12,14 +12,14 @@ Get it from the [Releases](../../releases) page. There is nothing else to instal
 ## How to use it
 
 1. Paste a video link and click **Download**. Files are saved to your Downloads folder in the best available quality, merged into an mp4. When it's done, **Show in folder** opens the folder with the file selected.
-2. If you get **Unsupported URL**, the site isn't supported by yt-dlp or is hiding the video behind a bot check. Click **Grab from browser** with the page link in the box. A separate browser window opens with a fresh profile. Play the video there; the window closes once the stream is found and the download starts.
+2. If it can't download the link and says **Unsupported URL**, the site isn't supported by yt-dlp or is hiding the video behind a bot check. Click **Grab from browser**, under the link box or in the error, with the page link in the box. A separate browser window opens with a fresh profile. Play the video there; the window closes once the stream is found and the download starts.
    - This needs **Brave** or **Google Chrome** installed.
    - It takes the first video the page loads. If that turns out to be an ad, grab again.
 3. **Show options** has four settings:
    - **Save to**: where files go.
    - **Quality**: the highest resolution to download, such as 1080p or 720p (a video that only comes larger is saved at its smallest size), or **Audio only**, saved as an m4a.
    - **Cookies**: a `cookies.txt` file exported from your browser, for videos you have to be logged in to watch. See [Videos that need a login](#videos-that-need-a-login).
-   - **Referer**: the page a raw stream link came from. Some servers refuse stream links without it.
+   - **Video page**: the page a raw stream link came from, sent as the Referer. Some servers refuse stream links without it.
 
 If something fails, **Copy** puts the full error message on the clipboard.
 
@@ -49,7 +49,7 @@ Age-restricted, members-only and private videos only download if Grabbit can use
 1. Install a cookie export extension: [Get cookies.txt LOCALLY](https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc) for Chrome, Edge or Brave, or [cookies.txt](https://addons.mozilla.org/en-US/firefox/addon/cookies-txt/) for Firefox. Don't confuse the first with "Get cookies.txt" (without LOCALLY), which was removed from the Chrome Web Store as malware.
 2. Log in to the site in that browser and open the video's page.
 3. Click the extension and export the cookies for the current site. It saves a `.txt` file.
-4. In Grabbit, click **Show options**, set **Cookies** to **cookies.txt…** and pick the file. Then paste the video link and click **Download**.
+4. In Grabbit, click **Show options**, then **Choose** next to **Cookies**, and pick the file. Then paste the video link and click **Download**.
 
 **YouTube needs an extra step.** YouTube keeps replacing the login cookies of any tab that has it open, so a file exported from your normal window soon stops working. Export from a private window instead:
 
@@ -65,7 +65,7 @@ The file holds your login for that site: anyone who has it can use your account,
 ## Limits
 
 - DRM-protected video (Widevine and similar) can't be downloaded.
-- Sites change often. When downloads start failing, a newer yt-dlp usually fixes it. A new Grabbit release is built automatically each week that yt-dlp has a new version, and the app shows **Update available** next to its title when one is out. Download it from the link, or rebuild (the build scripts pull the newest yt-dlp).
+- Sites change often. When downloads start failing, a newer yt-dlp usually fixes it. A new Grabbit release is built automatically each week that yt-dlp has a new version, and the app shows **Update available** under its title when one is out. Download it from the link, or rebuild (the build scripts pull the newest yt-dlp).
 
 ## Build from source
 

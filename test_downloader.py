@@ -161,11 +161,16 @@ phone = parse_dump("""Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'IMG_0001.MOV':
       displaymatrix: rotation of -90.00 degrees""")
 assert phone[0]["comment"] == "line one\nline two" and "title" not in phone[0]
 assert phone[1] == [{"codec": phone[1][0]["codec"], "tags": {"handler_name": "Core Media Video"}}]
+phone_none = "No platform Grabbit knows left a trace. The file may have been re-encoded, or come from somewhere new."
 assert report(*phone, b"") == [
-    ["Seen on", "No platform Grabbit knows left a trace. The file may have been re-encoded, or come from somewhere new."],
-    ["Device", "Apple iPhone 15 Pro, software 18.3"], ["Recorded", "2026-03-01T11:00:00+0100"],
-    ["Location", "+48.8584+002.2945+035.000/ (the GPS position it was recorded at)"],
+    ["Seen on", phone_none],
+    ["Device", "Apple iPhone 15 Pro, software 18.3"], ["Recorded", "2026-03-01 11:00:00 UTC+01:00"],
+    ["Location", "48.8584° N, 2.2945° E (the GPS position it was recorded at)"],
     ["Video", "hevc (Main 10), 1920x1080"], ["Handler", "Core Media Video"], ["File date", "2026-03-01 10:00:00 UTC"]]
+assert dict(report({"location": "-33.8568+151.2153/", "com.apple.quicktime.creationdate": "2026-03-01T11:00:00Z"}, [], b""))\
+    == {"Seen on": phone_none, "Location": "33.8568° S, 151.2153° E (the GPS position it was recorded at)",
+        "Recorded": "2026-03-01T11:00:00Z"}  # south of the equator; a time it can't read stays as written
+assert report({"location": "+4851+00217/"}, [], b"")[1] == ["Location", "+4851+00217/ (the GPS position it was recorded at)"]
 assert report({"com.android.version": "14"}, [], b"~Elemental Video Engine(tm) www")[1:] == [
     ["Device", "Android 14"], ["Encoder", "Elemental Video Engine (AWS, used by Pinterest and many other sites)"]]
 # the video stream's encoder tag (a Pornhub download): an FFmpeg hardware encoder, and a non-FFmpeg one as written
@@ -232,7 +237,10 @@ if shutil.which("ffmpeg"):  # all of it with a real ffmpeg (release builds have 
 # The window: a stand-in records what Python sends the page (ui.update), so this runs without a display
 class FakeWindow:
     def __init__(self):
-        self.pushed, self.hidden, self.destroyed, self.dialog = [], False, False, None
+        self.pushed, self.hidden, self.destroyed, self.dialog, self.title = [], False, False, None, ""
+
+    def set_title(self, title):
+        self.title = title
 
     def run_js(self, script):
         assert script.startswith("ui.update(") and script.endswith(")")
@@ -268,14 +276,14 @@ app = App()
 app._window = FakeWindow()
 assert VERSION == "" and app.ready() == {"folder": str(Path.home() / "Downloads"), "quality": "best"}  # no update check
 api = {n for n in dir(app) if not n.startswith("_")}  # what pywebview hands the page: methods only, no state
-assert api == {"ready", "download", "grab", "cancel", "pick_folder", "pick_cookies", "clear_cookies", "open_releases",
+assert api == {"ready", "download", "grab", "cancel", "pick_folder", "pick_cookies", "clear_cookies", "open_releases", "open_help",
                "clipboard", "set_quality", "show_file", "trace"}, api
 assert isinstance(app.clipboard(), str)
 
 app.download("   ")  # empty URL: must not start a download
-assert page(app)["status"] == "Paste a URL first." and not app._busy.locked()
+assert page(app)["status"] == "Paste a link first." and not app._busy.locked()
 app.grab("")
-assert page(app)["status"] == "Paste the video page URL first." and not app._busy.locked()
+assert page(app)["status"] == "Paste the link of the video's page first." and not app._busy.locked()
 real_find, downloader.find_browser = downloader.find_browser, lambda: None  # a PC without Brave/Chrome
 app.grab("https://site.example/v/1")
 assert "Brave or Google Chrome" in page(app)["status"] and not app._busy.locked()
@@ -299,7 +307,7 @@ assert app.trace() is None
 notes = Path(tempfile.mkdtemp()) / "notes.txt"
 notes.write_text("not a video")
 app._window.dialog = (str(notes),)
-assert app.trace() is None and page(app)["status"].startswith("Failed: couldn't trace notes.txt: ")
+assert app.trace() is None and page(app)["status"] == "Couldn't trace notes.txt." and page(app)["error"]
 real_trace, downloader.provenance.trace = downloader.provenance.trace, lambda path, ffmpeg: [["Seen on", "TikTok: vid_md5 tag"]]
 assert app.trace() == {"file": "notes.txt", "rows": [["Seen on", "TikTok: vid_md5 tag"]]}
 downloader.provenance.trace = real_trace
@@ -327,7 +335,8 @@ downloader.newer_release = real_newer
 # an unexpected error in the worker shows up and unlocks the window
 assert app._busy.acquire(blocking=False)
 app._work(lambda arg: 1 / 0, None)
-assert page(app)["status"].startswith("Failed: unexpected error: ZeroDivisionError") and page(app)["busy"] is False
+assert page(app)["status"] == "Something went wrong." and page(app)["busy"] is False
+assert page(app)["error"].startswith("Unexpected error: ZeroDivisionError") and app._window.title == "Grabbit"
 assert not app._busy.locked() and not app._downloading
 
 yt_dlp.YoutubeDL.download = lambda self, urls: 0  # no network; real __init__ still rewrites opts["outtmpl"] into a dict
@@ -342,7 +351,7 @@ def finishes(self, urls):
         post_hook(saved_file)
 yt_dlp.YoutubeDL.download = finishes
 app._download("https://x")
-assert page(app)["saved"] is True
+assert page(app)["saved"] is True and page(app)["status"] == f"Saved: V [v].mp4\nIn {Path('C:/out')}"
 opened = []
 real_popen, downloader.subprocess.Popen = downloader.subprocess.Popen, opened.append
 app.show_file()
@@ -360,11 +369,12 @@ def fail(self, urls):
 yt_dlp.YoutubeDL.download = fail
 app._download("https://x")
 assert "Export a cookies.txt" in page(app)["status"]  # yt-dlp's login error speaks CLI: point to the app's Cookies option
+assert page(app)["fix"] == "cookies" and page(app)["error"] == "[youtube] a: Sign in to confirm your age."
 def disk_full(self, urls):
     raise OSError(28, "No space left on device")
 yt_dlp.YoutubeDL.download = disk_full
 app._download("https://x")
-assert page(app)["status"].count("Your disk is full") == 1  # two matching substrings, one hint
+assert page(app)["status"].count("Your disk is full") == 1 and page(app)["fix"] == "folder"  # two matching substrings, one hint
 
 # Grab: a closed browser window is a cancel, and an empty error message still says something
 def raises(e):
@@ -376,8 +386,15 @@ app._grab("https://x")
 assert page(app)["status"] == "Grab cancelled: the browser window was closed."
 downloader.grab = raises(RuntimeError())
 app._grab("https://x")
-assert page(app)["status"] == "Grab failed: RuntimeError"
+assert page(app)["status"] == "Couldn't grab the video from the browser." and page(app)["error"] == "RuntimeError"
 downloader.grab = real_grab
+
+# progress names the video and which half of it is coming, here and in the window's title
+app._stop.clear()
+app._last_push = 0
+app._hook({"status": "downloading", "filename": "T [x].f2.m4a", "downloaded_bytes": 50, "total_bytes": 100,
+           "info_dict": {"title": "T", "vcodec": "none", "acodec": "mp4a"}})
+assert page(app)["status"].startswith("T\nAudio · 50.0%") and app._window.title == "50% · Grabbit"
 
 # Cancel: the hook raises once stop is set, and only this download's leftovers are deleted
 out = Path(tempfile.mkdtemp())
