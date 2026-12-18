@@ -448,24 +448,12 @@ $("paste").onclick = async () => {
   if (target) { target.value = text.trim(); target.focus(); target.dispatchEvent(new Event("input")); }
 };
 
-// a link copied in the browser is offered when the window comes up: filled in and selected, never started,
-// so typing or pasting replaces it. Each copied link is offered once, so a cleared field stays clear
-let offered = "";
-async function offer() {
-  if (!window.pywebview || $("url").value || busy) return;
-  const text = ((await api().clipboard().catch(() => "")) || "").trim();
-  if (/^https?:\/\/\S+$/.test(text) && text !== offered && !$("url").value) {
-    $("url").value = offered = text;
-    $("url").select();
-  }
-}
-window.addEventListener("focus", offer);
-
+// ready() is the only call the page makes by itself: on macOS, closing the window while Python's answer to a call is
+// on its way strands that answer, and the app then never exits
 window.addEventListener("pywebviewready", async () => {
   await document.fonts.ready;  // so the smoke test sees the bundled font loaded
   const s = await call("ready");
   if (s) { $("quality").value = s.quality; ui.update({folder: s.folder}); }
-  offer();
 });
 </script>
 </body>
