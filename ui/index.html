@@ -179,6 +179,17 @@ body.working #working { opacity: 1; animation: sweep 1.4s cubic-bezier(.65, 0, .
       <div class="actions"><button id="change" class="link">Change</button></div>
     </div>
     <div class="row">
+      <label for="format" class="caption">Format</label>
+      <div class="select">
+        <select id="format">
+          <option value="mp4">MP4 video</option>
+          <option value="mkv">MKV video</option>
+          <option value="m4a">M4A audio</option>
+          <option value="mp3">MP3 audio</option>
+        </select>
+      </div>
+    </div>
+    <div class="row">
       <label for="quality" class="caption">Quality</label>
       <div class="select">
         <select id="quality">
@@ -189,7 +200,6 @@ body.working #working { opacity: 1; animation: sweep 1.4s cubic-bezier(.65, 0, .
           <option value="720">720p</option>
           <option value="480">480p</option>
           <option value="360">360p</option>
-          <option value="audio">Audio only (m4a)</option>
         </select>
       </div>
     </div>
@@ -279,7 +289,8 @@ window.ui = {
       busy = s.busy;
       if (!busy) downloading = false;
       // what a download was started with stays put until it ends: the footer never names a folder it isn't saving to
-      for (const id of ["grab", "fix", "change", "quality", "choose", "clear", "referer"]) $(id).disabled = busy;
+      for (const id of ["grab", "fix", "change", "format", "quality", "choose", "clear", "referer"]) $(id).disabled = busy;
+      $("quality").disabled = busy || audio();
     }
     if (s.downloading) downloading = true;
     if ("folder" in s) { $("folder").textContent = folder = s.folder; where(); }
@@ -319,9 +330,12 @@ function label(text) {
   action.animate([{opacity: 0, offset: 0}], {duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)"});
 }
 
-function where() {
-  const quality = $("quality");  // a quality other than the best is said here, so it never surprises
-  $("where").textContent = "Saving to " + name(folder) + (quality.value === "best" ? "" : " · " + quality.selectedOptions[0].text);
+const audio = () => ["m4a", "mp3"].includes($("format").value);  // Quality is for video only
+
+function where() {  // a quality other than the best, or a format other than mp4, is said here, so it never surprises
+  const quality = $("quality"), format = $("format");
+  $("where").textContent = "Saving to " + name(folder) + (audio() || quality.value === "best" ? "" : " · " + quality.selectedOptions[0].text)
+    + (format.value === "mp4" ? "" : " · " + format.selectedOptions[0].text);
 }
 
 function announce(text) {  // screen readers hear each new message once, not every progress tick
@@ -352,6 +366,11 @@ $("grab").onclick = grab;
 $("fix").onclick = () => ({grab, cookies: () => call("pick_cookies"), folder: () => call("pick_folder")})[fix]?.();
 $("help").onclick = $("how").onclick = () => call("open_help");
 $("quality").onchange = () => { call("set_quality", $("quality").value); where(); saved = false; refresh(); };  // to get it again
+$("format").onchange = () => {
+  call("set_format", $("format").value);
+  $("quality").disabled = audio();
+  where(); saved = false; refresh();
+};
 $("toggle").onclick = () => setOptions($("options").hidden);
 $("change").onclick = () => call("pick_folder");
 $("choose").onclick = () => call("pick_cookies");
@@ -453,7 +472,7 @@ $("paste").onclick = async () => {
 window.addEventListener("pywebviewready", async () => {
   await document.fonts.ready;  // so the smoke test sees the bundled font loaded
   const s = await call("ready");
-  if (s) { $("quality").value = s.quality; ui.update({folder: s.folder}); }
+  if (s) { $("quality").value = s.quality; $("format").value = s.format; $("quality").disabled = audio(); ui.update({folder: s.folder}); }
 });
 </script>
 </body>

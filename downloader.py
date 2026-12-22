@@ -47,12 +47,13 @@ TITLE = f"Grabbit {VERSION}".strip()  # the window's; a download puts its percen
 RELEASES = "https://github.com/aryanaim/grabbit/releases/latest"
 HELP = "https://github.com/aryanaim/grabbit#videos-that-need-a-login"
 GRAB_COOKIES = Path(tempfile.gettempdir()) / "grabbit_cookies.txt"  # the grabbed site's login cookies: deleted after use
-# Save to and Quality, kept between launches: %APPDATA%\Grabbit on Windows, ~/Library/Application Support/Grabbit on macOS
+# Save to, Quality and Format, kept between launches: %APPDATA%\Grabbit on Windows, ~/Library/Application Support/Grabbit on macOS
 SETTINGS = Path(os.environ.get("APPDATA") or Path.home() / "Library" / "Application Support") / "Grabbit" / "settings.json"
-QUALITIES = ("best", "2160", "1440", "1080", "720", "480", "360", "audio")  # the page's Quality list, same order
+QUALITIES = ("best", "2160", "1440", "1080", "720", "480", "360")  # the page's Quality list, same order
+FORMATS = ("mp4", "mkv", "m4a", "mp3")  # the page's Format list, same order; m4a and mp3 are audio only
 
 
-def build_opts(folder, cookies="none", referer="", hook=None, user_agent="", quality="best"):
+def build_opts(folder, cookies="none", referer="", hook=None, user_agent="", quality="best", fmt="mp4"):
     opts = {
         "outtmpl": str(Path(folder) / "%(title).150B [%(grab_id,id)s].%(ext)s"),  # cap title: Windows path limit
         "format": "bv*+ba/b",
@@ -63,10 +64,16 @@ def build_opts(folder, cookies="none", referer="", hook=None, user_agent="", qua
         "progress_hooks": [hook] if hook else [],
         "match_filter": reject_live,
     }
-    if quality == "audio":  # m4a: plays everywhere, and AAC sources (most sites) are copied, not re-encoded
+    if fmt in ("m4a", "mp3"):  # m4a: AAC sources (most sites) are copied, not re-encoded; mp3 always is, at LAME's best VBR
         opts["format"] = "ba/b"
-        opts["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": "m4a"}]
-    elif quality != "best":  # a height from Show options > Quality: the largest at or below it, else the smallest above it
+        opts["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": fmt}]
+        if fmt == "mp3":
+            opts["postprocessors"][0]["preferredquality"] = "0"
+        quality = "best"  # Quality is for video only
+    elif fmt == "mkv":  # any codec fits mkv, so this never re-encodes; the remux catches videos that come as one file
+        opts["merge_output_format"] = "mkv"
+        opts["postprocessors"] = [{"key": "FFmpegVideoRemuxer", "preferedformat": "mkv"}]
+    if quality != "best":  # a height from Show options > Quality: the largest at or below it, else the smallest above it
         opts["format_sort"] = [f"res:{int(quality)}"]
     if ffmpeg := bundled_ffmpeg():
         opts["ffmpeg_location"] = ffmpeg
@@ -212,6 +219,8 @@ class App:
         folder = saved.get("folder")  # gone (unplugged drive, deleted folder): back to Downloads
         self._folder = folder if isinstance(folder, str) and Path(folder).is_dir() else str(Path.home() / "Downloads")
         self._quality = saved.get("quality") if saved.get("quality") in QUALITIES else "best"
+        self._format = saved.get("format") if saved.get("format") in FORMATS else (
+            "m4a" if saved.get("quality") == "audio" else "mp4")  # before Format existed, audio only was a quality
         self._cookies = "none"  # or the path of an exported cookies.txt
         self._referer = ""
         self._user_agent = ""  # set by Grab from browser
@@ -229,7 +238,7 @@ class App:
         self._ready.set()
         if VERSION:
             threading.Thread(target=self._check_update, daemon=True).start()
-        return {"folder": self._folder, "quality": self._quality}
+        return {"folder": self._folder, "quality": self._quality, "format": self._format}
 
     def download(self, url, referer=""):
         if not url.strip():
@@ -260,6 +269,11 @@ class App:
     def set_quality(self, quality):
         if quality in QUALITIES:
             self._quality = quality
+            self._save()
+
+    def set_format(self, fmt):
+        if fmt in FORMATS:
+            self._format = fmt
             self._save()
 
     def pick_cookies(self):
@@ -328,7 +342,8 @@ class App:
     def _save(self):
         with contextlib.suppress(OSError):  # a read-only profile just means the settings aren't remembered
             SETTINGS.parent.mkdir(parents=True, exist_ok=True)
-            SETTINGS.write_text(json.dumps({"folder": self._folder, "quality": self._quality}), encoding="utf-8")
+            settings = {"folder": self._folder, "quality": self._quality, "format": self._format}
+            SETTINGS.write_text(json.dumps(settings), encoding="utf-8")
 
     def _check_update(self):
         if tag := newer_release(VERSION):
@@ -386,7 +401,7 @@ class App:
         self._last_file = path
 
     def _download(self, target):  # worker thread; target: a URL, or a yt-dlp info dict from Grab from browser
-        opts = build_opts(self._folder, self._cookies, self._referer, self._hook, self._user_agent, self._quality)
+        opts = build_opts(self._folder, self._cookies, self._referer, self._hook, self._user_agent, self._quality, self._format)
         folder = Path(opts["outtmpl"]).parent  # read first: YoutubeDL rewrites opts["outtmpl"] into a dict
         opts["post_hooks"] = [self._finished]
         self._stop.clear()

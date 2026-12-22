@@ -8,8 +8,8 @@ from pathlib import Path
 import yt_dlp
 from webview.util import parse_file_type
 
-from downloader import (GRAB_COOKIES, QUALITIES, VERSION, App, build_opts, cookies_txt, find_browser, is_stream, newer_release,
-                        reject_live, target_info, with_scheme)
+from downloader import (FORMATS, GRAB_COOKIES, QUALITIES, VERSION, App, build_opts, cookies_txt, find_browser, is_stream,
+                        newer_release, reject_live, target_info, with_scheme)
 from downloader import version_key as downloader_version_key
 
 assert is_stream("https://cdn.x/hls/master.m3u8?token=1", "fetch")
@@ -76,24 +76,45 @@ assert o["cookiefile"] == "C:/x/cookies.txt"
 # Quality: the largest height at or below the choice, else the smallest above it; "best" leaves yt-dlp's own pick
 fmts = [{"format_id": str(h), "url": f"https://x/{h}.mp4", "ext": "mp4", "height": h, "vcodec": "avc1", "acodec": "mp4a"}
         for h in (360, 720, 1080)]
-def picked(quality):
-    with yt_dlp.YoutubeDL(build_opts("C:/out", quality=quality) | {"quiet": True}) as ydl:
+def picked(quality="best", fmt="mp4"):
+    with yt_dlp.YoutubeDL(build_opts("C:/out", quality=quality, fmt=fmt) | {"quiet": True}) as ydl:
         return ydl.process_ie_result({"id": "q", "title": "q", "formats": fmts}, download=False)["format_id"]
 assert [picked(q) for q in ("best", "1080", "720", "480", "240")] == ["1080", "1080", "720", "360", "360"]
 assert "format_sort" not in build_opts("C:/out")
-# Audio only: the best audio-only track, converted to m4a; a site without one gives its best file, whose audio is kept
-o = build_opts("C:/out", quality="audio")
+# Format: MP4 (as before Format existed) or MKV video; MKV also remuxes a video that came as one file
+o = build_opts("C:/out")
+assert o["merge_output_format"] == "mp4" and "postprocessors" not in o
+o = build_opts("C:/out", quality="720", fmt="mkv")
+assert o["merge_output_format"] == "mkv" and o["format_sort"] == ["res:720"]
+assert o["postprocessors"] == [{"key": "FFmpegVideoRemuxer", "preferedformat": "mkv"}]  # yt-dlp's spelling
+# M4A or MP3 audio: the best audio-only track, converted; a site without one gives its best file, whose audio is kept.
+# Quality is for video only
+assert build_opts("C:/out", fmt="mp3")["postprocessors"] == [
+    {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"}]
+o = build_opts("C:/out", quality="720", fmt="m4a")
 assert o["postprocessors"] == [{"key": "FFmpegExtractAudio", "preferredcodec": "m4a"}] and "format_sort" not in o
 with yt_dlp.YoutubeDL(o | {"quiet": True}) as ydl:
     tracks = fmts + [{"format_id": "a", "url": "https://x/a.m4a", "ext": "m4a", "vcodec": "none", "acodec": "mp4a"}]
     assert ydl.process_ie_result({"id": "q", "title": "q", "formats": tracks}, download=False)["format_id"] == "a"
-assert picked("audio") == "1080"
-# the page's Quality list is the one Python accepts
-assert re.findall(r'<option value="([^"]+)"', (Path(__file__).parent / "ui" / "index.html").read_text(encoding="utf-8")) == list(QUALITIES)
-
-# Trace a video: ffmpeg's report (real ones, IDs changed) and the start of the file -> where the video has been
+assert picked(fmt="m4a") == "1080"
+# the page's Quality and Format lists are the ones Python accepts
+html = (Path(__file__).parent / "ui" / "index.html").read_text(encoding="utf-8")
+lists = {k: re.findall(r'<option value="([^"]+)"', v) for k, v in re.findall(r'<select id="(\w+)">(.*?)</select>', html, re.S)}
+assert lists == {"format": list(FORMATS), "quality": list(QUALITIES)}, lists
 import shutil
 import subprocess
+if shutil.which("ffmpeg"):  # with a real ffmpeg (release builds have one): a video that came as one file, in each format
+    src = Path(tempfile.mkdtemp()) / "src.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=64x64:rate=5", "-f", "lavfi", "-i", "sine",
+                    "-t", "1", "-c:v", "libx264", "-c:a", "aac", str(src)], check=True)
+    for fmt in FORMATS:
+        out = Path(tempfile.mkdtemp())
+        with yt_dlp.YoutubeDL(build_opts(str(out), fmt=fmt) | {"quiet": True, "noprogress": True,
+                                                                 "enable_file_urls": True}) as ydl:
+            ydl.process_ie_result({"id": "f", "title": "f", "url": src.as_uri(), "ext": "mp4"}, download=True)
+        assert [f.name for f in out.iterdir()] == [f"f [f].{fmt}"], (fmt, list(out.iterdir()))
+
+# Trace a video: ffmpeg's report (real ones, IDs changed) and the start of the file -> where the video has been
 from fingerprints import FIELDS, SIGNATURES
 from provenance import encoding, match, parse_dump, report, trace
 tiktok = parse_dump("""Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 't.mp4':
@@ -274,10 +295,11 @@ import downloader
 downloader.SETTINGS = Path(tempfile.mkdtemp()) / "Grabbit" / "settings.json"  # never the real user's settings
 app = App()
 app._window = FakeWindow()
-assert VERSION == "" and app.ready() == {"folder": str(Path.home() / "Downloads"), "quality": "best"}  # no update check
+assert VERSION == "" and app.ready() == {"folder": str(Path.home() / "Downloads"), "quality": "best",
+                                         "format": "mp4"}  # no update check
 api = {n for n in dir(app) if not n.startswith("_")}  # what pywebview hands the page: methods only, no state
 assert api == {"ready", "download", "grab", "cancel", "pick_folder", "pick_cookies", "clear_cookies", "open_releases", "open_help",
-               "clipboard", "set_quality", "show_file", "trace"}, api
+               "clipboard", "set_quality", "set_format", "show_file", "trace"}, api
 assert isinstance(app.clipboard(), str)
 
 app.download("   ")  # empty URL: must not start a download
@@ -312,18 +334,22 @@ real_trace, downloader.provenance.trace = downloader.provenance.trace, lambda pa
 assert app.trace() == {"file": "notes.txt", "rows": [["Seen on", "TikTok: vid_md5 tag"]]}
 downloader.provenance.trace = real_trace
 
-# Save to and Quality are remembered between launches; a missing folder or a damaged file means the defaults
+# Save to, Quality and Format are remembered between launches; a missing folder or a damaged file means the defaults
 kept = tempfile.mkdtemp()
 app._window.dialog = (kept,)
 app.pick_folder()
 app.set_quality("720")
 app.set_quality("999")  # not on the list: ignored
+app.set_format("mkv")
+app.set_format("avi")
 again = App()
-assert (again._folder, again._quality) == (kept, "720") and again.ready()["quality"] == "720"
+assert (again._folder, again._quality, again._format) == (kept, "720", "mkv") and again.ready()["format"] == "mkv"
 Path(kept).rmdir()
 assert (App()._folder, App()._quality) == (str(Path.home() / "Downloads"), "720")  # the folder is gone
 downloader.SETTINGS.write_text("{damaged")
 assert (App()._folder, App()._quality) == (str(Path.home() / "Downloads"), "best")
+downloader.SETTINGS.write_text(json.dumps({"quality": "audio"}))  # saved before Format: audio only was a quality
+assert (App()._quality, App()._format) == ("best", "m4a")
 app._folder = "C:/out"
 
 # the update link
@@ -506,5 +532,10 @@ if browser := find_browser():
         page.click("#toggle")
         page.select_option("#quality", "720")  # to get the same video again
         assert page.text_content("#action") == "Download"
+        page.select_option("#format", "mp3")  # audio only: Quality doesn't apply, also after a download
+        page.evaluate("ui.update({busy: true}); ui.update({busy: false})")
+        assert page.is_disabled("#quality") and page.text_content("#where").endswith(" · MP3 audio")
+        page.select_option("#format", "mkv")
+        assert not page.is_disabled("#quality") and page.text_content("#where").endswith(" · 720p · MKV video")
         b.close()
 print("OK")
