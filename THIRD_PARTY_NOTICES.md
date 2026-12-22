@@ -10,8 +10,8 @@ The release build, `Grabbit.exe`, also bundles the software below. Each part sta
 | yt-dlp | 2026.12.12 | Unlicense | https://github.com/yt-dlp/yt-dlp |
 | certifi (Mozilla's CA certificates) | 2026.11.20 | MPL-2.0 | https://github.com/certifi/python-certifi |
 | yt-dlp-ejs (YouTube challenge solver) | 0.9.0 | Unlicense AND MIT AND ISC | https://github.com/yt-dlp/ejs |
-| Playwright for Python (includes the Playwright driver) | 1.66.0 | Apache-2.0 | https://github.com/microsoft/playwright-python |
-| Node.js (inside the Playwright driver) | bundled with Playwright 1.66.0 | MIT, plus the licenses of its dependencies | https://github.com/nodejs/node/blob/main/LICENSE |
+| Playwright for Python (includes the Playwright driver) | 1.66.1 | Apache-2.0 | https://github.com/microsoft/playwright-python |
+| Node.js (inside the Playwright driver) | bundled with Playwright 1.66.1 | MIT, plus the licenses of its dependencies | https://github.com/nodejs/node/blob/main/LICENSE |
 | pywebview | 6.2.1 | BSD-3-Clause | https://github.com/r0x0r/pywebview |
 | bottle | 0.13.5 | MIT | https://bottlepy.org |
 | proxy_tools | 0.1.0 | MIT | https://github.com/jtushman/proxy_tools |
