@@ -50,7 +50,13 @@ GRAB_COOKIES = Path(tempfile.gettempdir()) / "grabbit_cookies.txt"  # the grabbe
 # Save to, Quality and Format, kept between launches: %APPDATA%\Grabbit on Windows, ~/Library/Application Support/Grabbit on macOS
 SETTINGS = Path(os.environ.get("APPDATA") or Path.home() / "Library" / "Application Support") / "Grabbit" / "settings.json"
 QUALITIES = ("best", "2160", "1440", "1080", "720", "480", "360")  # the page's Quality list, same order
-FORMATS = ("mp4", "mkv", "m4a", "mp3")  # the page's Format list, same order; m4a and mp3 are audio only
+VIDEO_FORMATS = ("mp4", "mkv", "webm", "mov", "avi", "flv")  # the page's Format list, same order
+AUDIO_FORMATS = ("m4a", "mp3", "opus", "vorbis", "flac", "wav")  # yt-dlp's codec names: vorbis is saved as .ogg
+FORMATS = VIDEO_FORMATS + AUDIO_FORMATS
+# the streams these containers hold as they are. Video is never re-encoded (slow, and Cancel can't stop FFmpeg), so they
+# take the best streams that fit, else the best of any, which FFmpeg then refuses. MP4 and MKV hold any common codec
+FITS = {"webm": ("[vcodec~='^(vp0?[89]|av0?1)']", "[acodec~='^(opus|vorbis)']"),
+        **dict.fromkeys(("mov", "avi", "flv"), ("[vcodec~='^(avc|h264)']", "[acodec~='^(mp4a|aac|mp3)']"))}
 
 
 def build_opts(folder, cookies="none", referer="", hook=None, user_agent="", quality="best", fmt="mp4"):
@@ -64,15 +70,18 @@ def build_opts(folder, cookies="none", referer="", hook=None, user_agent="", qua
         "progress_hooks": [hook] if hook else [],
         "match_filter": reject_live,
     }
-    if fmt in ("m4a", "mp3"):  # m4a: AAC sources (most sites) are copied, not re-encoded; mp3 always is, at LAME's best VBR
+    if fmt in AUDIO_FORMATS:  # audio already in that codec is copied (most sites' AAC for m4a, YouTube's Opus), else converted
         opts["format"] = "ba/b"
         opts["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": fmt}]
         if fmt == "mp3":
             opts["postprocessors"][0]["preferredquality"] = "0"
         quality = "best"  # Quality is for video only
-    elif fmt == "mkv":  # any codec fits mkv, so this never re-encodes; the remux catches videos that come as one file
-        opts["merge_output_format"] = "mkv"
-        opts["postprocessors"] = [{"key": "FFmpegVideoRemuxer", "preferedformat": "mkv"}]
+    elif fmt != "mp4":  # mp4 as before Format existed; the others also remux a video that comes as one file
+        opts["merge_output_format"] = fmt
+        opts["postprocessors"] = [{"key": "FFmpegVideoRemuxer", "preferedformat": fmt}]
+        if fmt in FITS:
+            v, a = FITS[fmt]
+            opts["format"] = f"bv*{v}+ba{a}/b{v}{a}/bv*+ba/b"
     if quality != "best":  # a height from Show options > Quality: the largest at or below it, else the smallest above it
         opts["format_sort"] = [f"res:{int(quality)}"]
     if ffmpeg := bundled_ffmpeg():
@@ -428,6 +437,9 @@ class App:
             cancelled = True
         except Exception as e:
             found = [hint for keys, hint in HINTS.items() if any(k in str(e) for k in keys)]
+            if "Conversion failed" in str(e) and self._format in FITS:  # the site has no streams that fit
+                found.append(("This video doesn't come in a form that fits this format. Choose MP4 or MKV under Show options.",
+                              None))
             error = re.sub(r"\s*Use --cookies.*", "", str(e).removeprefix("ERROR: "), flags=re.S)  # CLI advice: no such options here
             self._ui(pct=0, status="".join(["Couldn't download this video."] + [f"\n{h}" for h, _ in found]), error=error,
                      fix=next((fix for _, fix in found if fix), None))

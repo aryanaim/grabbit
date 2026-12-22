@@ -17,7 +17,9 @@ Get it from the [Releases](../../releases) page. There is nothing else to instal
    - It takes the first video the page loads. If that turns out to be an ad, grab again.
 3. **Show options** has five settings:
    - **Save to**: where files go.
-   - **Format**: **MP4 video**, the default, opens in most players. **MKV video** keeps the site's video and audio exactly as they come, never converted. **M4A audio** and **MP3 audio** save only the sound; MP3 is always converted, so it takes a little longer.
+   - **Format**: the kind of file to save.
+     - Video: **MP4** (the default) opens in most players, and **MKV** holds any video. **WebM**, **MOV**, **AVI** and **FLV** use the site's streams that fit them. Video is never converted, which would be slow, so when a site has none that fit, the download stops and says so: WebM needs VP9 or AV1 video, which YouTube has, and MOV and AVI need H.264. Choose MP4 or MKV for those videos.
+     - Audio only: **M4A (AAC)**, **MP3**, **Opus**, **OGG (Vorbis)**, **FLAC** and **WAV**. Sound already in that format is copied, otherwise it's converted, which takes a moment. FLAC and WAV are lossless, but they can't sound better than the site's audio: they're only bigger.
    - **Quality**: the highest resolution to download, such as 1080p or 720p (a video that only comes larger is saved at its smallest size). It doesn't apply to the audio formats.
    - **Cookies**: a `cookies.txt` file exported from your browser, for videos you have to be logged in to watch. See [Videos that need a login](#videos-that-need-a-login).
    - **Video page**: the page a raw stream link came from, sent as the Referer. Some servers refuse stream links without it.

@@ -182,10 +182,22 @@ body.working #working { opacity: 1; animation: sweep 1.4s cubic-bezier(.65, 0, .
       <label for="format" class="caption">Format</label>
       <div class="select">
         <select id="format">
-          <option value="mp4">MP4 video</option>
-          <option value="mkv">MKV video</option>
-          <option value="m4a">M4A audio</option>
-          <option value="mp3">MP3 audio</option>
+          <optgroup label="Video">
+            <option value="mp4">MP4</option>
+            <option value="mkv">MKV</option>
+            <option value="webm">WebM</option>
+            <option value="mov">MOV</option>
+            <option value="avi">AVI</option>
+            <option value="flv">FLV</option>
+          </optgroup>
+          <optgroup id="audio-formats" label="Audio only">
+            <option value="m4a">M4A (AAC)</option>
+            <option value="mp3">MP3</option>
+            <option value="opus">Opus</option>
+            <option value="vorbis">OGG (Vorbis)</option>
+            <option value="flac">FLAC (lossless)</option>
+            <option value="wav">WAV (uncompressed)</option>
+          </optgroup>
         </select>
       </div>
     </div>
@@ -330,7 +342,7 @@ function label(text) {
   action.animate([{opacity: 0, offset: 0}], {duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)"});
 }
 
-const audio = () => ["m4a", "mp3"].includes($("format").value);  // Quality is for video only
+const audio = () => $("audio-formats").contains($("format").selectedOptions[0]);  // Quality is for video only
 
 function where() {  // a quality other than the best, or a format other than mp4, is said here, so it never surprises
   const quality = $("quality"), format = $("format");

@@ -1,6 +1,8 @@
 import hashlib
 import json
 import re
+import contextlib
+import io
 import tempfile
 import time
 from pathlib import Path
@@ -76,18 +78,29 @@ assert o["cookiefile"] == "C:/x/cookies.txt"
 # Quality: the largest height at or below the choice, else the smallest above it; "best" leaves yt-dlp's own pick
 fmts = [{"format_id": str(h), "url": f"https://x/{h}.mp4", "ext": "mp4", "height": h, "vcodec": "avc1", "acodec": "mp4a"}
         for h in (360, 720, 1080)]
-def picked(quality="best", fmt="mp4"):
+def picked(quality="best", fmt="mp4", formats=fmts):
     with yt_dlp.YoutubeDL(build_opts("C:/out", quality=quality, fmt=fmt) | {"quiet": True}) as ydl:
-        return ydl.process_ie_result({"id": "q", "title": "q", "formats": fmts}, download=False)["format_id"]
+        return ydl.process_ie_result({"id": "q", "title": "q", "formats": formats}, download=False)["format_id"]
 assert [picked(q) for q in ("best", "1080", "720", "480", "240")] == ["1080", "1080", "720", "360", "360"]
 assert "format_sort" not in build_opts("C:/out")
-# Format: MP4 (as before Format existed) or MKV video; MKV also remuxes a video that came as one file
+# Format: MP4 as before Format existed; the other video formats also remux a video that came as one file
 o = build_opts("C:/out")
 assert o["merge_output_format"] == "mp4" and "postprocessors" not in o
 o = build_opts("C:/out", quality="720", fmt="mkv")
 assert o["merge_output_format"] == "mkv" and o["format_sort"] == ["res:720"]
 assert o["postprocessors"] == [{"key": "FFmpegVideoRemuxer", "preferedformat": "mkv"}]  # yt-dlp's spelling
-# M4A or MP3 audio: the best audio-only track, converted; a site without one gives its best file, whose audio is kept.
+# video is never re-encoded: WebM, MOV, AVI and FLV take the best streams that fit them as they are, else the best of any
+split = [{"format_id": "av1", "url": "https://x/av1", "ext": "mp4", "height": 2160, "vcodec": "av01.0.12M.08", "acodec": "none"},
+         {"format_id": "vp9", "url": "https://x/vp9", "ext": "webm", "height": 1080, "vcodec": "vp09.00.40.08", "acodec": "none"},
+         {"format_id": "avc", "url": "https://x/avc", "ext": "mp4", "height": 1080, "vcodec": "avc1.640028", "acodec": "none"},
+         {"format_id": "op", "url": "https://x/opus", "ext": "webm", "vcodec": "none", "acodec": "opus", "abr": 130},
+         {"format_id": "aac", "url": "https://x/aac", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 128}]
+assert {f: picked(fmt=f, formats=split) for f in ("mp4", "mkv", "webm", "mov", "avi", "flv")} == {
+    "mp4": "av1+op", "mkv": "av1+op", "webm": "av1+op", "mov": "avc+aac", "avi": "avc+aac", "flv": "avc+aac"}
+assert picked("720", "webm", split) == "vp9+op"  # with Quality: the fitting stream nearest 720p
+assert picked(fmt="mov", formats=split[:2] + split[3:4]) == "av1+op"  # nothing fits: the best, which FFmpeg will refuse
+assert picked(fmt="mov") == "1080"  # single files that fit
+# audio only: the best audio-only track, converted; a site without one gives its best file, whose audio is kept.
 # Quality is for video only
 assert build_opts("C:/out", fmt="mp3")["postprocessors"] == [
     {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"}]
@@ -107,12 +120,27 @@ if shutil.which("ffmpeg"):  # with a real ffmpeg (release builds have one): a vi
     src = Path(tempfile.mkdtemp()) / "src.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=64x64:rate=5", "-f", "lavfi", "-i", "sine",
                     "-t", "1", "-c:v", "libx264", "-c:a", "aac", str(src)], check=True)
-    for fmt in FORMATS:
+    def saved(fmt, source):
         out = Path(tempfile.mkdtemp())
         with yt_dlp.YoutubeDL(build_opts(str(out), fmt=fmt) | {"quiet": True, "noprogress": True,
                                                                  "enable_file_urls": True}) as ydl:
-            ydl.process_ie_result({"id": "f", "title": "f", "url": src.as_uri(), "ext": "mp4"}, download=True)
-        assert [f.name for f in out.iterdir()] == [f"f [f].{fmt}"], (fmt, list(out.iterdir()))
+            ydl.process_ie_result({"id": "f", "title": "f", "url": source.as_uri(), "ext": source.suffix[1:]}, download=True)
+        return [f.name for f in out.iterdir()]
+    for fmt in FORMATS:
+        if fmt != "webm":
+            assert saved(fmt, src) == [f"f [f].{ {'vorbis': 'ogg'}.get(fmt, fmt) }"], fmt
+    try:  # H.264 doesn't fit in WebM: FFmpeg refuses it rather than re-encode
+        with contextlib.redirect_stderr(io.StringIO()):
+            saved("webm", src)
+        raise AssertionError("H.264 went into a WebM")
+    except yt_dlp.utils.DownloadError as e:
+        assert "Conversion failed" in str(e), e
+    encoders = subprocess.run(["ffmpeg", "-v", "error", "-encoders"], capture_output=True, text=True).stdout
+    if webm_codec := next((c for c in ("libvpx-vp9", "libaom-av1", "libsvtav1") if c in encoders), None):
+        vp = src.with_name("vp.webm")
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=64x64:rate=5", "-f", "lavfi", "-i", "sine",
+                        "-t", "1", "-c:v", webm_codec, "-cpu-used", "8", "-c:a", "libopus", str(vp)], check=True)
+        assert saved("webm", vp) == ["f [f].webm"]
 
 # Trace a video: ffmpeg's report (real ones, IDs changed) and the start of the file -> where the video has been
 from fingerprints import FIELDS, SIGNATURES
@@ -341,7 +369,7 @@ app.pick_folder()
 app.set_quality("720")
 app.set_quality("999")  # not on the list: ignored
 app.set_format("mkv")
-app.set_format("avi")
+app.set_format("gif")  # not on the list: ignored
 again = App()
 assert (again._folder, again._quality, again._format) == (kept, "720", "mkv") and again.ready()["format"] == "mkv"
 Path(kept).rmdir()
@@ -401,6 +429,15 @@ def disk_full(self, urls):
 yt_dlp.YoutubeDL.download = disk_full
 app._download("https://x")
 assert page(app)["status"].count("Your disk is full") == 1 and page(app)["fix"] == "folder"  # two matching substrings, one hint
+def unfit(self, urls):  # the site's streams don't fit the chosen container, and Grabbit doesn't re-encode video
+    raise yt_dlp.utils.DownloadError("ERROR: Postprocessing: Conversion failed!")
+yt_dlp.YoutubeDL.download = unfit
+app._format = "webm"
+app._download("https://x")
+assert "Choose MP4 or MKV" in page(app)["status"]
+app._format = "mp4"  # takes any streams: some other FFmpeg failure, nothing to suggest
+app._download("https://x")
+assert "Choose MP4 or MKV" not in page(app)["status"]
 
 # Grab: a closed browser window is a cancel, and an empty error message still says something
 def raises(e):
@@ -532,10 +569,10 @@ if browser := find_browser():
         page.click("#toggle")
         page.select_option("#quality", "720")  # to get the same video again
         assert page.text_content("#action") == "Download"
-        page.select_option("#format", "mp3")  # audio only: Quality doesn't apply, also after a download
+        page.select_option("#format", "flac")  # audio only: Quality doesn't apply, also after a download
         page.evaluate("ui.update({busy: true}); ui.update({busy: false})")
-        assert page.is_disabled("#quality") and page.text_content("#where").endswith(" · MP3 audio")
-        page.select_option("#format", "mkv")
-        assert not page.is_disabled("#quality") and page.text_content("#where").endswith(" · 720p · MKV video")
+        assert page.is_disabled("#quality") and page.text_content("#where").endswith(" · FLAC (lossless)")
+        page.select_option("#format", "webm")
+        assert not page.is_disabled("#quality") and page.text_content("#where").endswith(" · 720p · WebM")
         b.close()
 print("OK")
